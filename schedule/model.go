@@ -132,9 +132,9 @@ func gradesEqual(a, b []int) bool {
 
 // TimingConfig holds configurable timing constants.
 type TimingConfig struct {
-	SecsPerDog int // seconds each dog takes in the ring (default 60)
-	WalkMins   int // course walk before every class (default 10)
-	ChangeMins int // additional time for a course change on top of walk (default 15)
+	SecsPerDog int `json:"secsPerDog"` // seconds each dog takes in the ring (default 60)
+	WalkMins   int `json:"walkMins"`   // course walk before every class (default 10)
+	ChangeMins int `json:"changeMins"` // additional time for a course change on top of walk (default 15)
 }
 
 func DefaultTiming() TimingConfig {

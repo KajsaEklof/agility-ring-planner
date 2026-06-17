@@ -1,11 +1,14 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { Settings } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
-import type { ShowPlan, DayPlan } from '../types'
+import type { ShowPlan, DayPlan, TimingConfig } from '../types'
+import { recalculateDayPlan } from '../lib/timing'
 import DayPlanView from '../components/DayPlanView'
+import SettingsDrawer from '../components/SettingsDrawer'
 
 interface Props {
   plan: ShowPlan
@@ -15,11 +18,20 @@ interface Props {
 export default function PlanPage({ plan, onPlanChange }: Props) {
   const navigate = useNavigate()
   const [exporting, setExporting] = useState(false)
+  const [settingsOpen, setSettingsOpen] = useState(false)
 
   const updateDay = (index: number, day: DayPlan) => {
     const dayPlans = [...plan.dayPlans]
     dayPlans[index] = day
     onPlanChange({ ...plan, dayPlans })
+  }
+
+  const updateTiming = (timing: TimingConfig) => {
+    onPlanChange({
+      ...plan,
+      timing,
+      dayPlans: plan.dayPlans.map(d => recalculateDayPlan(d, timing)),
+    })
   }
 
   const totalClashes = plan.dayPlans.reduce((n, d) => n + (d.clashes?.length ?? 0), 0)
@@ -66,6 +78,15 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
               <Badge variant="outline" className="text-green-600 border-green-200">Clash-free</Badge>
             )}
             <Separator orientation="vertical" className="h-6" />
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setSettingsOpen(true)}
+              className="gap-1.5"
+            >
+              <Settings size={14} />
+              Timing
+            </Button>
             <Button variant="outline" size="sm" onClick={() => navigate('/')}>
               Import new
             </Button>
@@ -107,6 +128,13 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
           </Tabs>
         )}
       </main>
+
+      <SettingsDrawer
+        open={settingsOpen}
+        onClose={() => setSettingsOpen(false)}
+        timing={plan.timing}
+        onChange={updateTiming}
+      />
     </div>
   )
 }
