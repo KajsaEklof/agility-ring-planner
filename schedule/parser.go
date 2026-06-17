@@ -1,140 +1,257 @@
 package schedule
 
 import (
-	"encoding/csv"
+	"bytes"
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
+
+	"github.com/xuri/excelize/v2"
 )
 
-// ParseCSV parses a CSV string into a slice of Classes.
-// Required column: entries (or count / dogs / num_entries).
-// Optional columns: class_no, class_name, format, type, grades, height.
-// Missing optional values are inferred from the class_name when possible.
-func ParseCSV(data string) ([]*Class, error) {
-	r := csv.NewReader(strings.NewReader(strings.TrimSpace(data)))
-	r.TrimLeadingSpace = true
-	r.Comment = '#'
-
-	records, err := r.ReadAll()
+// ParseXLSX parses an Agility Plaza XLSX file into a ShowPlan.
+func ParseXLSX(data []byte, timing TimingConfig) (*ShowPlan, error) {
+	f, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("reading CSV: %w", err)
+		return nil, fmt.Errorf("opening XLSX: %w", err)
 	}
-	if len(records) < 2 {
-		return nil, fmt.Errorf("CSV must have a header row and at least one data row")
-	}
+	defer f.Close()
 
-	// Build header → column index map (lower-cased, trimmed)
-	hdr := make(map[string]int, len(records[0]))
-	for i, h := range records[0] {
-		hdr[strings.ToLower(strings.TrimSpace(h))] = i
+	if timing.SecsPerDog == 0 {
+		timing = DefaultTiming()
 	}
 
-	col := func(names ...string) int {
-		for _, n := range names {
-			if i, ok := hdr[n]; ok {
-				return i
-			}
-		}
-		return -1
-	}
+	plan := &ShowPlan{Timing: timing}
 
-	numCol     := col("class_no", "class no", "classno", "number", "no", "#", "id", "class_number", "class")
-	nameCol    := col("class_name", "name", "description", "classname", "class_desc")
-	formatCol  := col("format", "class_format", "prefix", "fmt")
-	typeCol    := col("type", "class_type", "classtype")
-	gradesCol  := col("grades", "grade", "grade_range", "graderange")
-	heightCol  := col("height", "ht", "size", "height_cat")
-	entriesCol := col("entries", "entry", "entries_count", "count", "dogs", "num_entries", "no_entries")
-
-	if entriesCol < 0 {
-		return nil, fmt.Errorf("CSV is missing an 'entries' column (also tried: count, dogs, num_entries)")
-	}
-
-	get := func(row []string, i int) string {
-		if i < 0 || i >= len(row) {
-			return ""
-		}
-		return strings.TrimSpace(row[i])
-	}
-
-	var classes []*Class
-	for rowIdx, row := range records[1:] {
-		if isEmptyRow(row) {
+	for _, sheetName := range f.GetSheetList() {
+		if sheetName == "Overview" {
+			rows, _ := f.GetRows(sheetName)
+			plan.OverviewCells = rows
+			plan.Identifier = extractIdentifier(rows)
 			continue
 		}
-
-		cls := &Class{}
-
-		// Class number
-		if numCol >= 0 {
-			if n, err2 := strconv.Atoi(get(row, numCol)); err2 == nil {
-				cls.Number = n
-			}
+		day, err := parseDaySheet(f, sheetName, timing)
+		if err != nil {
+			return nil, fmt.Errorf("sheet %q: %w", sheetName, err)
 		}
-		if cls.Number == 0 {
-			cls.Number = rowIdx + 1
-		}
-
-		// Name
-		cls.Name = get(row, nameCol)
-
-		// Entries (required)
-		entriesStr := get(row, entriesCol)
-		n, err2 := strconv.Atoi(entriesStr)
-		if err2 != nil || n < 0 {
-			return nil, fmt.Errorf("row %d (class %d): invalid entries value %q", rowIdx+2, cls.Number, entriesStr)
-		}
-		cls.Entries = n
-
-		// Format
-		fmtStr := get(row, formatCol)
-		cls.Format = inferFormat(fmtStr, cls.Name)
-
-		// Type
-		typeStr := get(row, typeCol)
-		if typeStr == "" {
-			typeStr = extractTypeFromName(cls.Name)
-		}
-		cls.Type = parseClassType(typeStr)
-
-		// Grades (not applicable for open classes)
-		if !cls.Format.IsOpen() {
-			gradesStr := get(row, gradesCol)
-			if gradesStr == "" {
-				gradesStr = extractGradesFromName(cls.Name)
-			}
-			cls.Grades = parseGrades(gradesStr)
-		}
-
-		// Height
-		heightStr := get(row, heightCol)
-		if heightStr == "" {
-			heightStr = extractHeightFromName(cls.Name)
-		}
-		cls.Height = parseHeight(heightStr)
-
-		// If still no name, generate one
-		if cls.Name == "" {
-			cls.Name = buildName(cls)
-		}
-
-		classes = append(classes, cls)
+		plan.DayPlans = append(plan.DayPlans, day)
 	}
 
-	return classes, nil
+	return plan, nil
 }
 
-// ---- Helpers ----
-
-func isEmptyRow(row []string) bool {
-	for _, v := range row {
-		if strings.TrimSpace(v) != "" {
-			return false
+func extractIdentifier(rows [][]string) string {
+	for _, row := range rows {
+		for i, cell := range row {
+			if strings.TrimSpace(cell) == "Identifier" && i+1 < len(row) {
+				return strings.TrimSpace(row[i+1])
+			}
 		}
 	}
-	return true
+	return ""
 }
+
+func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*DayPlan, error) {
+	rows, err := f.GetRows(sheetName)
+	if err != nil {
+		return nil, fmt.Errorf("reading rows: %w", err)
+	}
+
+	// Find header row: the row containing "Unassigned"
+	headerRowIdx := -1
+	for i, row := range rows {
+		for _, cell := range row {
+			if strings.TrimSpace(cell) == "Unassigned" {
+				headerRowIdx = i
+				break
+			}
+		}
+		if headerRowIdx >= 0 {
+			break
+		}
+	}
+	if headerRowIdx < 0 {
+		return nil, fmt.Errorf("could not find header row containing 'Unassigned'")
+	}
+
+	headerRow := rows[headerRowIdx]
+
+	// Locate column positions for Unassigned and each Ring
+	unassignedCol := -1
+	type colEntry struct {
+		name string
+		col  int
+	}
+	var ringCols []colEntry
+
+	for i, cell := range headerRow {
+		t := strings.TrimSpace(cell)
+		if t == "Unassigned" {
+			unassignedCol = i
+		} else if strings.HasPrefix(t, "Ring") && strings.Contains(t, ":") {
+			ringCols = append(ringCols, colEntry{name: t, col: i})
+		}
+	}
+	if unassignedCol < 0 {
+		return nil, fmt.Errorf("Unassigned column not found in header row")
+	}
+
+	day := &DayPlan{
+		Date:       sheetName,
+		Rings:      make([]*Ring, 0),
+		Unassigned: make([]*Class, 0),
+		Clashes:    make([]Clash, 0),
+	}
+
+	// Parse each ring column
+	for ri, rc := range ringCols {
+		ring := &Ring{
+			Number: ri + 1,
+			Name:   rc.name,
+			Slots:  make([]*ClassSlot, 0),
+		}
+		classCol := rc.col
+		entriesCol := rc.col + 1
+
+		var pendingAnnotation string
+		for i := headerRowIdx + 1; i < len(rows); i++ {
+			cell := cellAt(rows[i], classCol)
+			if cell == "" {
+				continue
+			}
+			switch {
+			case strings.HasPrefix(cell, "Judge:"):
+				ring.Judge = strings.TrimSpace(strings.TrimPrefix(cell, "Judge:"))
+			case strings.HasPrefix(cell, "Start:"):
+				ring.StartTimeStr = strings.TrimSpace(strings.TrimPrefix(cell, "Start:"))
+			case strings.HasPrefix(cell, "Note:"):
+				ring.Note = strings.TrimSpace(strings.TrimPrefix(cell, "Note:"))
+			case strings.HasPrefix(cell, "Runs:"):
+				// skip — recalculated on export
+			case strings.HasPrefix(cell, "Heights:"):
+				pendingAnnotation = cell
+			default:
+				cls := parseClassText(cell)
+				if cls == nil {
+					continue
+				}
+				cls.Entries = parseEntries(cellAt(rows[i], entriesCol))
+				cls.HeightsAnnotation = pendingAnnotation
+				pendingAnnotation = ""
+				ring.Slots = append(ring.Slots, &ClassSlot{Class: cls})
+			}
+		}
+
+		// Compute clock times for this ring's classes
+		start := parseTimeStr(ring.StartTimeStr)
+		ordered := slotsToClasses(ring.Slots)
+		ring.Slots = timeRing(ordered, start, timing)
+
+		day.Rings = append(day.Rings, ring)
+	}
+
+	// Parse unassigned column (no timing)
+	for i := headerRowIdx + 1; i < len(rows); i++ {
+		cell := cellAt(rows[i], unassignedCol)
+		if cell == "" || isMetadataPrefix(cell) {
+			continue
+		}
+		cls := parseClassText(cell)
+		if cls == nil {
+			continue
+		}
+		cls.Entries = parseEntries(cellAt(rows[i], unassignedCol+1))
+		day.Unassigned = append(day.Unassigned, cls)
+	}
+
+	day.Clashes = detectClashes(day.Rings)
+	return day, nil
+}
+
+// parseClassText parses an Agility Plaza class cell string into a Class.
+// Expected format: "{AP_ID}: {class_no} {height} {type} [{grade_range}]"
+// e.g. "2031371778: 3 Lge Agility G1-2" or "1254731535: 59 Anysize Agility"
+func parseClassText(text string) *Class {
+	text = strings.TrimSpace(text)
+	if text == "" || isMetadataPrefix(text) {
+		return nil
+	}
+
+	cls := &Class{}
+
+	// Strip Agility Plaza ID prefix "{long_number}: "
+	if idx := strings.Index(text, ": "); idx > 0 {
+		if _, err := strconv.ParseInt(text[:idx], 10, 64); err == nil {
+			cls.AgilityPlazaID = text[:idx]
+			text = text[idx+2:]
+		}
+	}
+
+	parts := strings.Fields(text)
+	if len(parts) < 3 {
+		return nil
+	}
+
+	n, err := strconv.Atoi(parts[0])
+	if err != nil {
+		return nil
+	}
+	cls.Number = n
+	cls.Height = parseHeight(parts[1])
+	cls.Format = inferFormat("", parts[1])
+	cls.Type = parseClassType(parts[2])
+
+	if len(parts) > 3 {
+		gradeStr := parts[3]
+		cls.Format = inferFormat(gradeStr, "")
+		cls.Grades = parseGrades(gradeStr)
+	}
+
+	cls.Name = buildName(cls)
+	return cls
+}
+
+// ---- Small helpers ----
+
+func cellAt(row []string, col int) string {
+	if col < 0 || col >= len(row) {
+		return ""
+	}
+	return strings.TrimSpace(row[col])
+}
+
+func parseEntries(s string) int {
+	n, _ := strconv.Atoi(strings.TrimSpace(s))
+	return n
+}
+
+func parseTimeStr(s string) time.Time {
+	t, err := time.Parse("15:04", strings.TrimSpace(s))
+	if err != nil {
+		return time.Date(2000, 1, 1, 9, 0, 0, 0, time.UTC)
+	}
+	return time.Date(2000, 1, 1, t.Hour(), t.Minute(), 0, 0, time.UTC)
+}
+
+func slotsToClasses(slots []*ClassSlot) []*Class {
+	out := make([]*Class, len(slots))
+	for i, s := range slots {
+		out[i] = s.Class
+	}
+	return out
+}
+
+func isMetadataPrefix(s string) bool {
+	for _, p := range []string{"Judge:", "Start:", "Note:", "Runs:", "Heights:", "Ring Plan:", "Ring:"} {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- Class field parsers (shared with legacy CSV path) ----
 
 func inferFormat(explicit, name string) ClassFormat {
 	s := strings.TrimSpace(explicit)
@@ -148,7 +265,6 @@ func inferFormat(explicit, name string) ClassFormat {
 	case "ABC":
 		return FormatABC
 	}
-	// Infer from name
 	lower := strings.ToLower(name)
 	if strings.Contains(lower, "anysize") || strings.Contains(lower, "any size") {
 		return FormatAnysize
@@ -156,8 +272,7 @@ func inferFormat(explicit, name string) ClassFormat {
 	if strings.Contains(lower, "abc") {
 		return FormatABC
 	}
-	// Look for leading G/C before a digit in any word
-	for _, word := range strings.Fields(name) {
+	for word := range strings.FieldsSeq(name) {
 		if len(word) < 2 {
 			continue
 		}
@@ -169,7 +284,7 @@ func inferFormat(explicit, name string) ClassFormat {
 			return FormatGraded
 		}
 	}
-	return FormatGraded // default
+	return FormatGraded
 }
 
 func parseClassType(s string) ClassType {
@@ -201,10 +316,8 @@ func parseHeight(s string) Height {
 	return HeightAnysize
 }
 
-// parseGrades parses strings like "1-3", "G1-3", "C4-5", "7", "1,2,3".
 func parseGrades(s string) []int {
 	s = strings.TrimSpace(s)
-	// Strip format prefix
 	if len(s) > 0 && (s[0] == 'G' || s[0] == 'g' || s[0] == 'C' || s[0] == 'c') {
 		s = s[1:]
 	}
@@ -212,7 +325,6 @@ func parseGrades(s string) []int {
 	if s == "" {
 		return nil
 	}
-
 	if idx := strings.Index(s, "-"); idx >= 0 {
 		lo, err1 := strconv.Atoi(strings.TrimSpace(s[:idx]))
 		hi, err2 := strconv.Atoi(strings.TrimSpace(s[idx+1:]))
@@ -224,72 +336,13 @@ func parseGrades(s string) []int {
 			return grades
 		}
 	}
-
 	var grades []int
-	for _, part := range strings.Split(s, ",") {
+	for part := range strings.SplitSeq(s, ",") {
 		if n, err := strconv.Atoi(strings.TrimSpace(part)); err == nil {
 			grades = append(grades, n)
 		}
 	}
 	return grades
-}
-
-func extractTypeFromName(name string) string {
-	lower := strings.ToLower(name)
-	switch {
-	case strings.Contains(lower, "agility") || strings.Contains(lower, " ag ") || strings.HasSuffix(lower, " ag"):
-		return "agility"
-	case strings.Contains(lower, "jumping") || strings.Contains(lower, " jp") || strings.Contains(lower, "jump"):
-		return "jumping"
-	case strings.Contains(lower, "steeplechase") || strings.Contains(lower, " sc"):
-		return "steeplechase"
-	}
-	return ""
-}
-
-func extractGradesFromName(name string) string {
-	for _, word := range strings.Fields(name) {
-		if len(word) < 2 {
-			continue
-		}
-		start := 0
-		if word[0] == 'G' || word[0] == 'C' || word[0] == 'g' || word[0] == 'c' {
-			start = 1
-		}
-		rest := word[start:]
-		if looksLikeGradeRange(rest) {
-			return word // return including prefix so inferFormat can see G/C
-		}
-	}
-	return ""
-}
-
-func extractHeightFromName(name string) string {
-	lower := strings.ToLower(name)
-	for _, pair := range []struct{ token, height string }{
-		{"large", "large"}, {" lge", "large"}, {"lge ", "large"}, {"lge\t", "large"},
-		{"medium", "medium"}, {" med", "medium"}, {"med ", "medium"},
-		{"small", "small"}, {" sml", "small"}, {"sml ", "small"},
-		{"intermediate", "intermediate"}, {" int", "intermediate"}, {"int ", "intermediate"},
-		{"anysize", "anysize"},
-	} {
-		if strings.Contains(lower, pair.token) {
-			return pair.height
-		}
-	}
-	return ""
-}
-
-func looksLikeGradeRange(s string) bool {
-	if s == "" {
-		return false
-	}
-	for _, ch := range s {
-		if ch != '-' && (ch < '0' || ch > '9') {
-			return false
-		}
-	}
-	return true
 }
 
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }

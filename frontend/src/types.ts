@@ -1,0 +1,56 @@
+export interface Class {
+  number: number
+  name: string
+  format: 'G' | 'C' | 'Anysize' | 'ABC'
+  type: 'Agility' | 'Jumping' | 'Steeplechase'
+  grades: number[]
+  height: 'Large' | 'Medium' | 'Small' | 'Intermediate' | 'Anysize'
+  entries: number
+  agilityPlazaId?: string
+  heightsAnnotation?: string
+}
+
+export interface ClassSlot {
+  class: Class
+  startTime: string
+  endTime: string
+  gapMins: number
+}
+
+export interface Ring {
+  number: number
+  name: string
+  judge: string
+  startTime?: string
+  note?: string
+  slots: ClassSlot[]
+}
+
+export interface Clash {
+  ringA: number
+  classA: number
+  nameA: string
+  ringB: number
+  classB: number
+  nameB: string
+}
+
+export interface DayPlan {
+  date: string
+  rings: Ring[]
+  unassigned: Class[]
+  clashes: Clash[]
+}
+
+export interface TimingConfig {
+  secsPerDog: number
+  walkMins: number
+  changeMins: number
+}
+
+export interface ShowPlan {
+  identifier: string
+  dayPlans: DayPlan[]
+  timing: TimingConfig
+  overviewCells: string[][]
+}

@@ -1,5 +1,53 @@
 # Ring Planner — Domain Glossary
 
+## Agility Plaza
+
+The external show management system used by show organisers. Produces the **XLSX ring plan file** that is imported into this app. Each class in the file carries an **Agility Plaza ID**.
+
+---
+
+## Agility Plaza ID
+
+A long numeric identifier (e.g. `2031371778`) that Agility Plaza prefixes to every class cell in the XLSX file. It is Agility Plaza's internal primary key for that class. Preserved on the `Class` record and included unchanged in the round-trip export; not displayed in the UI.
+
+---
+
+## Show Plan
+
+The XLSX file produced by Agility Plaza for a single show. Contains one **Overview Tab** and one or more **Day Plan** tabs (one per show day). The app imports a Show Plan, allows editing, and exports a modified Show Plan in the same format.
+
+---
+
+## Day Plan
+
+One day's ring plan within a Show Plan. Corresponds to a single sheet tab in the XLSX (named by date, e.g. "Friday, 22 August 2025"). Contains an **Unassigned Column** and one or more **Ring** columns. Each Day Plan is displayed as a separate tab in the UI.
+
+---
+
+## Overview Tab
+
+A sheet tab in the XLSX produced by Agility Plaza containing show-level metadata, including the **show identifier**. The app preserves this tab entirely unchanged in the round-trip export — it is never parsed beyond extracting the identifier.
+
+---
+
+## Unassigned Column
+
+The leftmost column in each Day Plan sheet, listing classes that have not yet been placed into any ring. In the UI, displayed as a passive holding area from which a show manager can drag classes into rings. The app does not auto-place unassigned classes.
+
+---
+
+## Heights Annotation
+
+A row in the XLSX of the form `Heights: 400,300,200`, appearing immediately before an Anysize class in a ring column. It lists the jump heights (in mm) offered in the following Anysize class. Preserved as-is in the round-trip export; not displayed as a class card in the UI.
+
+---
+
+## Lunch Break
+
+A configurable dead-time gap (30 or 60 minutes) inserted once per ring, at the class boundary whose midpoint is closest to 13:00. Shifts the start times of all subsequent classes forward. Affects clash detection. Does **not** appear in the exported XLSX.
+
+---
+
 ## Show
 
 A dog agility competition event. Contains multiple **Rings** running concurrently throughout the day.
@@ -108,20 +156,23 @@ Where `preceding_gap` is:
 
 ## Ring Plan (output)
 
-The primary output of the scheduler. Displayed as an interactive editor in the UI and exportable as a print-ready document.
+The editable representation of a Day Plan in the UI, and the round-trip XLSX export delivered to the show manager.
 
 **Interactive editor requirements:**
 - Classes displayed as draggable cards in a per-ring column layout
 - Show managers can drag cards to reorder within a ring or move to a different ring
+- An **Unassigned** holding area shows classes not yet placed in any ring
 - Clock times **recalculate in real time** as cards are moved
+- **Lunch Break** gap is inserted automatically per ring and recalculates with moves
 - Clashes **highlighted in real time** — any class whose running interval overlaps a clashing class in another ring is visually flagged
-- Moves that create clashes are **allowed** (not blocked) — clashes are flagged as warnings, not hard errors. Some clashes are unavoidable in practice and the manager decides whether to accept them.
-- A "Generate PDF / Print" action produces the final document
+- Moves that create clashes are **allowed** (not blocked) — clashes are flagged as warnings, not hard errors
 
-**Printed document requirements:**
-- One column per ring
-- Each class shows: class number, name, grade range, height, type, entry count, estimated start time
-- Clash-free (the manager resolves all warnings before printing)
+**Export requirements:**
+- Exported as XLSX in the same format as the Agility Plaza import
+- `Runs` count per ring is auto-recalculated from the sum of entries at export time
+- **Overview Tab** is preserved unchanged
+- **Lunch Break** is not written to the exported file
+- **Heights Annotation** rows are preserved in their original position relative to Anysize classes
 
 ---
 

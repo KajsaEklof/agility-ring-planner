@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -43,13 +44,15 @@ const (
 // ---- Class ----
 
 type Class struct {
-	Number  int         `json:"number"`
-	Name    string      `json:"name"`
-	Format  ClassFormat `json:"format"` // G, C, Anysize, ABC
-	Type    ClassType   `json:"type"`
-	Grades  []int       `json:"grades"` // empty for open classes
-	Height  Height      `json:"height"`
-	Entries int         `json:"entries"`
+	Number            int         `json:"number"`
+	Name              string      `json:"name"`
+	Format            ClassFormat `json:"format"` // G, C, Anysize, ABC
+	Type              ClassType   `json:"type"`
+	Grades            []int       `json:"grades"` // empty for open classes
+	Height            Height      `json:"height"`
+	Entries           int         `json:"entries"`
+	AgilityPlazaID    string      `json:"agilityPlazaId,omitempty"`
+	HeightsAnnotation string      `json:"heightsAnnotation,omitempty"` // e.g. "Heights: 400,300,200"
 }
 
 func (c *Class) IsOpen() bool { return c.Format.IsOpen() }
@@ -193,13 +196,55 @@ type ClassSlot struct {
 func (s *ClassSlot) StartStr() string { return s.StartTime.Format("15:04") }
 func (s *ClassSlot) EndStr() string   { return s.EndTime.Format("15:04") }
 
+// MarshalJSON serialises times as "HH:MM" strings so the JS client can read them directly.
+func (s *ClassSlot) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		Class     *Class `json:"class"`
+		StartTime string `json:"startTime"`
+		EndTime   string `json:"endTime"`
+		GapMins   int    `json:"gapMins"`
+	}
+	return json.Marshal(wire{
+		Class:     s.Class,
+		StartTime: s.StartTime.Format("15:04"),
+		EndTime:   s.EndTime.Format("15:04"),
+		GapMins:   s.GapMins,
+	})
+}
+
+// UnmarshalJSON accepts "HH:MM" strings back from the client (e.g. on export).
+func (s *ClassSlot) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		Class     *Class `json:"class"`
+		StartTime string `json:"startTime"`
+		EndTime   string `json:"endTime"`
+		GapMins   int    `json:"gapMins"`
+	}
+	var w wire
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	s.Class = w.Class
+	s.GapMins = w.GapMins
+	base := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if t, err := time.Parse("15:04", w.StartTime); err == nil {
+		s.StartTime = base.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
+	}
+	if t, err := time.Parse("15:04", w.EndTime); err == nil {
+		s.EndTime = base.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
+	}
+	return nil
+}
+
 // ---- Ring ----
 
 type Ring struct {
-	Number int          `json:"number"`
-	Name   string       `json:"name"`
-	Judge  string       `json:"judge"`
-	Slots  []*ClassSlot `json:"slots"`
+	Number       int          `json:"number"`
+	Name         string       `json:"name"`
+	Judge        string       `json:"judge"`
+	StartTimeStr string       `json:"startTime,omitempty"` // raw "08:30" from import
+	Note         string       `json:"note,omitempty"`
+	Slots        []*ClassSlot `json:"slots"` // always a non-nil slice so JSON serialises as [] not null
 }
 
 func (r *Ring) LastClass() *Class {
@@ -252,6 +297,25 @@ type RingPlan struct {
 	Clashes  []Clash  `json:"clashes"`
 	Stats    Stats    `json:"stats"`
 	Timing   TimingConfig `json:"timing"`
+}
+
+// ---- DayPlan + ShowPlan (v2 import/export model) ----
+
+// DayPlan is one day's ring plan, parsed from a single XLSX sheet tab.
+type DayPlan struct {
+	Date       string   `json:"date"`       // sheet tab name, e.g. "Friday, 22 August 2025"
+	Rings      []*Ring  `json:"rings"`
+	Unassigned []*Class `json:"unassigned"` // classes not yet placed in any ring
+	Clashes    []Clash  `json:"clashes"`
+}
+
+// ShowPlan is the top-level structure for a full show, parsed from an Agility Plaza XLSX file.
+// OverviewCells preserves the raw Overview tab content for round-trip export.
+type ShowPlan struct {
+	Identifier    string     `json:"identifier"`    // Agility Plaza show ID
+	DayPlans      []*DayPlan `json:"dayPlans"`
+	Timing        TimingConfig `json:"timing"`
+	OverviewCells [][]string `json:"overviewCells"` // raw Overview tab, preserved unchanged on export
 }
 
 // ---- ScheduleOptions ----
