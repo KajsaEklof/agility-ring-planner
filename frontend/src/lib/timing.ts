@@ -25,6 +25,11 @@ function gapMins(prev: Class | null, next: Class, timing: TimingConfig): number 
   return isSameCourse(prev, next) ? timing.walkMins : timing.walkMins + timing.changeMins
 }
 
+function runDurationMins(cls: Class, timing: TimingConfig): number {
+  const secs = cls.type === 'Agility' ? timing.secsPerDogAgility : timing.secsPerDogOther
+  return Math.ceil((cls.entries * secs) / 60)
+}
+
 export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   const slots = ring.slots ?? []
   if (slots.length === 0) return ring
@@ -33,7 +38,7 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
     const gap = gapMins(i > 0 ? slots[i - 1].class : null, slot.class, timing)
     if (i > 0) cur += gap
     const start = cur
-    cur += Math.ceil((slot.class.entries * timing.secsPerDog) / 60)
+    cur += runDurationMins(slot.class, timing)
     return { ...slot, startTime: toHHMM(start), endTime: toHHMM(cur), gapMins: gap }
   })
   return { ...ring, slots: updated }

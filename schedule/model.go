@@ -132,21 +132,29 @@ func gradesEqual(a, b []int) bool {
 
 // TimingConfig holds configurable timing constants.
 type TimingConfig struct {
-	SecsPerDog int `json:"secsPerDog"` // seconds each dog takes in the ring (default 60)
-	WalkMins   int `json:"walkMins"`   // course walk before every class (default 10)
-	ChangeMins int `json:"changeMins"` // additional time for a course change on top of walk (default 15)
+	SecsPerDogAgility int `json:"secsPerDogAgility"` // seconds per dog for Agility classes (default 90)
+	SecsPerDogOther   int `json:"secsPerDogOther"`   // seconds per dog for Jumping/Steeplechase (default 60)
+	WalkMins          int `json:"walkMins"`           // course walk before every class (default 10)
+	ChangeMins        int `json:"changeMins"`         // additional time for a course change on top of walk (default 15)
 }
 
 func DefaultTiming() TimingConfig {
-	return TimingConfig{SecsPerDog: 60, WalkMins: 10, ChangeMins: 15}
+	return TimingConfig{SecsPerDogAgility: 90, SecsPerDogOther: 60, WalkMins: 10, ChangeMins: 15}
 }
 
-func (tc TimingConfig) secsPerDog() int {
-	if tc.SecsPerDog <= 0 {
+func (tc TimingConfig) secsPerDogForType(t ClassType) int {
+	if t == TypeAgility {
+		if tc.SecsPerDogAgility <= 0 {
+			return 90
+		}
+		return tc.SecsPerDogAgility
+	}
+	if tc.SecsPerDogOther <= 0 {
 		return 60
 	}
-	return tc.SecsPerDog
+	return tc.SecsPerDogOther
 }
+
 func (tc TimingConfig) walkMins() int {
 	if tc.WalkMins <= 0 {
 		return 10
@@ -173,9 +181,9 @@ func (tc TimingConfig) GapMins(prev, next *Class) int {
 	return walk + tc.changeMins() // course change
 }
 
-// RunDuration returns how long a class takes to run.
-func (tc TimingConfig) RunDuration(entries int) time.Duration {
-	return time.Duration(entries*tc.secsPerDog()) * time.Second
+// RunDuration returns how long a class takes to run, using type-specific seconds-per-dog.
+func (tc TimingConfig) RunDuration(entries int, classType ClassType) time.Duration {
+	return time.Duration(entries*tc.secsPerDogForType(classType)) * time.Second
 }
 
 // timeOverlap returns true if [as,ae) and [bs,be) overlap.

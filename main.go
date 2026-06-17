@@ -42,9 +42,10 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	}
 
 	timing := schedule.TimingConfig{
-		SecsPerDog: formInt(r, "secsPerDog"),
-		WalkMins:   formInt(r, "walkMins"),
-		ChangeMins: formInt(r, "changeMins"),
+		SecsPerDogAgility: formInt(r, "secsPerDogAgility"),
+		SecsPerDogOther:   formInt(r, "secsPerDogOther"),
+		WalkMins:          formInt(r, "walkMins"),
+		ChangeMins:        formInt(r, "changeMins"),
 	}
 
 	plan, err := schedule.ParseXLSX(data, timing)

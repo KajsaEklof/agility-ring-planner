@@ -43,7 +43,8 @@ export interface DayPlan {
 }
 
 export interface TimingConfig {
-  secsPerDog: number
+  secsPerDogAgility: number
+  secsPerDogOther: number
   walkMins: number
   changeMins: number
 }

@@ -18,7 +18,7 @@ func ParseXLSX(data []byte, timing TimingConfig) (*ShowPlan, error) {
 	}
 	defer f.Close()
 
-	if timing.SecsPerDog == 0 {
+	if timing.SecsPerDogAgility == 0 {
 		timing = DefaultTiming()
 	}
 

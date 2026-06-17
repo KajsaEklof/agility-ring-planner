@@ -238,7 +238,7 @@ func (rl ringLayout) entries() int {
 
 func Schedule(classes []*Class, opts ScheduleOptions) *RingPlan {
 	tc := opts.Timing
-	if tc.SecsPerDog == 0 {
+	if tc.SecsPerDogAgility == 0 {
 		tc = DefaultTiming()
 	}
 	startTime := opts.StartTime
@@ -421,7 +421,7 @@ func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
 	for _, c := range classes {
 		gap := tc.GapMins(prev, c)
 		st := t.Add(time.Duration(gap) * time.Minute)
-		en := st.Add(tc.RunDuration(c.Entries))
+		en := st.Add(tc.RunDuration(c.Entries, c.Type))
 		slots = append(slots, &ClassSlot{Class: c, StartTime: st, EndTime: en, GapMins: gap})
 		t = en
 		prev = c

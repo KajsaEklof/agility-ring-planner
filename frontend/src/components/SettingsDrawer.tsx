@@ -56,12 +56,21 @@ export default function SettingsDrawer({ open, onClose, timing, onChange }: Prop
 
         <div className="space-y-5 px-4 pb-4">
           <Field
-            label="Seconds per dog"
-            hint="How long each dog takes in the ring"
-            value={timing.secsPerDog}
+            label="Seconds per dog — Agility"
+            hint="How long each dog takes in an Agility class"
+            value={timing.secsPerDogAgility}
             min={10}
             max={180}
-            onChange={n => onChange({ ...timing, secsPerDog: n })}
+            onChange={n => onChange({ ...timing, secsPerDogAgility: n })}
+          />
+
+          <Field
+            label="Seconds per dog — Jumping & Steeplechase"
+            hint="How long each dog takes in a Jumping or Steeplechase class"
+            value={timing.secsPerDogOther}
+            min={10}
+            max={180}
+            onChange={n => onChange({ ...timing, secsPerDogOther: n })}
           />
 
           <Field
@@ -84,7 +93,7 @@ export default function SettingsDrawer({ open, onClose, timing, onChange }: Prop
 
           <div className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
             <span className="font-medium text-foreground">Defaults: </span>
-            60s · 10 min walk · 15 min change
+            90s agility · 60s other · 10 min walk · 15 min change
           </div>
         </div>
       </SheetContent>
