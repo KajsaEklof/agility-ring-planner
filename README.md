@@ -1,6 +1,17 @@
 # agility-ring-planner
 
-A tool for show managers to import, validate, and export dog agility ring plans from Agility Plaza.
+A tool for show managers to import, edit, and export dog agility ring plans from Agility Plaza. Upload an XLSX file, drag classes between rings, get real-time clash detection and timing recalculation, then export the edited plan back as XLSX.
+
+## Tech stack
+
+| Layer | Technology |
+|---|---|
+| Backend | Go — single binary, embeds the React build for production |
+| Frontend | React + Vite + TypeScript |
+| UI components | shadcn/ui (Base UI variant) + Tailwind CSS |
+| Drag and drop | @dnd-kit |
+| XLSX parsing | excelize (Go) |
+| Deploy | Fly.io |
 
 ## Development
 

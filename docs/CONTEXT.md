@@ -139,15 +139,23 @@ A height change on the same course (same grade range, same type) incurs only the
 
 ## Run Time
 
-Each dog takes **60 seconds** in the ring. A class with *n* entries takes *n* minutes to run.
+Run time per dog is **type-specific** and configurable:
+
+| Class type | Default seconds per dog |
+|---|---|
+| Agility | **90 s** |
+| Jumping | 60 s |
+| Steeplechase | 60 s |
+
+A class with *n* entries takes `n × seconds_per_dog` to run.
 
 ---
 
 ## Schedule Duration (for a single class in a ring)
 
-`duration = preceding_gap + entries × 60s`
+`duration = preceding_gap + entries × seconds_per_dog`
 
-Where `preceding_gap` is:
+Where `seconds_per_dog` depends on class type (see **Run Time** above), and `preceding_gap` is:
 - **10 min** if the previous class in this ring was the same grade range **and** same type (height change only)
 - **25 min** if the previous class had a different grade range **or** different type (course change: 15 min rebuild + 10 min walk)
 - **0 min** for the first class of the day — the course walk happens *before* the configured show start time, so the first class begins exactly at the start time
