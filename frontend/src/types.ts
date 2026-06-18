@@ -51,7 +51,9 @@ export interface TimingConfig {
 
 export interface ShowPlan {
   identifier: string
+  showName: string
   dayPlans: DayPlan[]
   timing: TimingConfig
+  lunchBreakMins: number  // 0 = no lunch break
   overviewCells: string[][]
 }

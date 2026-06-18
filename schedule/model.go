@@ -320,10 +320,12 @@ type DayPlan struct {
 // ShowPlan is the top-level structure for a full show, parsed from an Agility Plaza XLSX file.
 // OverviewCells preserves the raw Overview tab content for round-trip export.
 type ShowPlan struct {
-	Identifier    string     `json:"identifier"`    // Agility Plaza show ID
-	DayPlans      []*DayPlan `json:"dayPlans"`
-	Timing        TimingConfig `json:"timing"`
-	OverviewCells [][]string `json:"overviewCells"` // raw Overview tab, preserved unchanged on export
+	Identifier     string       `json:"identifier"`     // Agility Plaza show ID
+	ShowName       string       `json:"showName"`       // user-supplied display name
+	DayPlans       []*DayPlan   `json:"dayPlans"`
+	Timing         TimingConfig `json:"timing"`
+	LunchBreakMins int          `json:"lunchBreakMins"` // 0 = no lunch break; >0 = break duration in minutes
+	OverviewCells  [][]string   `json:"overviewCells"`  // raw Overview tab, preserved unchanged on export
 }
 
 // ---- ScheduleOptions ----

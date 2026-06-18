@@ -54,7 +54,13 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	log.Printf("import: identifier=%q days=%d", plan.Identifier, len(plan.DayPlans))
+	if name := r.FormValue("showName"); name != "" {
+		plan.ShowName = name
+	}
+	plan.LunchBreakMins = formInt(r, "lunchBreakMins")
+
+	log.Printf("import: identifier=%q showName=%q lunchBreakMins=%d days=%d",
+		plan.Identifier, plan.ShowName, plan.LunchBreakMins, len(plan.DayPlans))
 	writeJSON(w, map[string]any{"success": true, "plan": plan})
 }
 
