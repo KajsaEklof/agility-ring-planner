@@ -15,6 +15,7 @@ export interface ClassSlot {
   startTime: string
   endTime: string
   gapMins: number
+  lunchBreakAfter?: boolean
 }
 
 export interface Ring {
@@ -47,6 +48,7 @@ export interface TimingConfig {
   secsPerDogOther: number
   walkMins: number
   changeMins: number
+  lunchBreakMins: number
 }
 
 export interface ShowPlan {
@@ -54,6 +56,5 @@ export interface ShowPlan {
   showName: string
   dayPlans: DayPlan[]
   timing: TimingConfig
-  lunchBreakMins: number  // 0 = no lunch break
   overviewCells: string[][]
 }

@@ -414,8 +414,15 @@ func Schedule(classes []*Class, opts ScheduleOptions) *RingPlan {
 
 // timeRing walks an ordered class list and assigns clock times. Gap logic lives
 // in tc.GapMins (first class / height change / course change).
+// If tc.LunchBreakMins > 0 the break is inserted at the boundary whose end time
+// is closest to 13:00, and all subsequent slots are shifted forward.
 func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
-	var slots []*ClassSlot
+	if len(classes) == 0 {
+		return nil
+	}
+
+	// First pass: compute raw times without lunch break.
+	slots := make([]*ClassSlot, 0, len(classes))
 	var prev *Class
 	t := start
 	for _, c := range classes {
@@ -426,7 +433,41 @@ func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
 		t = en
 		prev = c
 	}
+
+	if tc.LunchBreakMins <= 0 || len(slots) < 2 {
+		return slots
+	}
+
+	// Find the boundary (end of slot i) closest to 13:00.
+	lunch := time.Date(start.Year(), start.Month(), start.Day(), 13, 0, 0, 0, start.Location())
+	breakAfter := 0
+	bestDelta := absDuration(slots[0].EndTime.Sub(lunch))
+	for i := 1; i < len(slots)-1; i++ {
+		d := absDuration(slots[i].EndTime.Sub(lunch))
+		if d < bestDelta {
+			bestDelta = d
+			breakAfter = i
+		}
+	}
+
+	// Shift all slots after the break point.
+	shift := time.Duration(tc.LunchBreakMins) * time.Minute
+	for i := breakAfter + 1; i < len(slots); i++ {
+		slots[i].StartTime = slots[i].StartTime.Add(shift)
+		slots[i].EndTime = slots[i].EndTime.Add(shift)
+	}
+
+	// Record where the break sits so the client can render it.
+	slots[breakAfter].LunchBreakAfter = true
+
 	return slots
+}
+
+func absDuration(d time.Duration) time.Duration {
+	if d < 0 {
+		return -d
+	}
+	return d
 }
 
 // ============================================================================

@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react'
+import { PlusCircle } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -12,11 +13,13 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
-import type { DayPlan, TimingConfig, ClassSlot, Class } from '../types'
+import { Button } from '@/components/ui/button'
+import type { DayPlan, TimingConfig, ClassSlot, Class, Ring } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import { ClassCardDisplay } from './ClassCard'
 import RingColumn from './RingColumn'
 import UnassignedColumn from './UnassignedColumn'
+import RingEditDialog from './RingEditDialog'
 
 interface Props {
   day: DayPlan
@@ -145,6 +148,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   const [currentDay, setCurrentDay] = useState(day)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [activeSlot, setActiveSlot] = useState<ClassSlot | null>(null)
+  const [editingRing, setEditingRing] = useState<Ring | null>(null)
 
   // Sync when parent updates (but not mid-drag)
   useEffect(() => {
@@ -192,6 +196,33 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     onDayChange(updated)
   }
 
+  function addRing() {
+    const nextNum = currentDay.rings.length > 0
+      ? Math.max(...currentDay.rings.map(r => r.number)) + 1
+      : 1
+    const newRing: Ring = {
+      number: nextNum,
+      name: `Ring ${nextNum}`,
+      judge: '',
+      startTime: '09:00',
+      slots: [],
+    }
+    const updated = recalculateDayPlan(
+      { ...currentDay, rings: [...currentDay.rings, newRing] },
+      timing,
+    )
+    setCurrentDay(updated)
+    onDayChange(updated)
+    setEditingRing(newRing)
+  }
+
+  function saveRing(updated: Ring) {
+    const rings = currentDay.rings.map(r => r.number === updated.number ? updated : r)
+    const next = recalculateDayPlan({ ...currentDay, rings }, timing)
+    setCurrentDay(next)
+    onDayChange(next)
+  }
+
   return (
     <DndContext
       sensors={sensors}
@@ -235,8 +266,21 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
                 rings[i] = updated
                 onDayChange({ ...currentDay, rings })
               }}
+              onEditRing={setEditingRing}
             />
           ))}
+
+          {/* Add ring button */}
+          <div className="min-w-[220px] flex-shrink-0 w-56 flex items-start pt-1">
+            <Button
+              variant="outline"
+              className="w-full gap-2 border-dashed text-muted-foreground"
+              onClick={addRing}
+            >
+              <PlusCircle size={15} />
+              Add ring
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -252,6 +296,12 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
           </div>
         )}
       </DragOverlay>
+
+      <RingEditDialog
+        ring={editingRing}
+        onSave={saveRing}
+        onClose={() => setEditingRing(null)}
+      />
     </DndContext>
   )
 }

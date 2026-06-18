@@ -1,7 +1,9 @@
+import { Pencil } from 'lucide-react'
 import { useDroppable } from '@dnd-kit/core'
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import type { Ring, Clash, TimingConfig } from '../types'
 import ClassCard from './ClassCard'
 
@@ -10,6 +12,7 @@ interface Props {
   clashes: Clash[]
   timing: TimingConfig
   onRingChange: (ring: Ring) => void
+  onEditRing: (ring: Ring) => void
 }
 
 const HEIGHT_COLORS: Record<string, string> = {
@@ -20,7 +23,7 @@ const HEIGHT_COLORS: Record<string, string> = {
   Anysize:      'border-l-slate-400',
 }
 
-export default function RingColumn({ ring, clashes }: Props) {
+export default function RingColumn({ ring, clashes, onEditRing }: Props) {
   const slots = ring.slots ?? []
   const totalEntries = slots.reduce((n, s) => n + s.class.entries, 0)
 
@@ -37,13 +40,23 @@ export default function RingColumn({ ring, clashes }: Props) {
       <Card className="h-full">
         <CardHeader className="pb-2">
           <div className="flex items-start justify-between gap-2">
-            <div>
+            <div className="min-w-0">
               <h3 className="font-semibold text-sm">{ring.name}</h3>
               {ring.judge && (
-                <p className="text-xs text-muted-foreground mt-0.5">{ring.judge}</p>
+                <p className="text-xs text-muted-foreground mt-0.5 truncate">{ring.judge}</p>
               )}
             </div>
-            <Badge variant="secondary" className="text-xs shrink-0">{totalEntries} runs</Badge>
+            <div className="flex items-center gap-1 shrink-0">
+              <Badge variant="secondary" className="text-xs">{totalEntries} runs</Badge>
+              <Button
+                variant="ghost"
+                size="icon"
+                className="h-6 w-6"
+                onClick={() => onEditRing(ring)}
+              >
+                <Pencil size={12} />
+              </Button>
+            </div>
           </div>
           {ring.startTime && (
             <p className="text-xs text-muted-foreground">Start: {ring.startTime}</p>
@@ -63,12 +76,21 @@ export default function RingColumn({ ring, clashes }: Props) {
               </div>
             ) : (
               slots.map(slot => (
-                <ClassCard
-                  key={slot.class.number}
-                  slot={slot}
-                  isClash={clashingClassNums.has(slot.class.number)}
-                  heightColor={HEIGHT_COLORS[slot.class.height] ?? 'border-l-slate-300'}
-                />
+                <div key={slot.class.number}>
+                  <ClassCard
+                    slot={slot}
+                    isClash={clashingClassNums.has(slot.class.number)}
+                    heightColor={HEIGHT_COLORS[slot.class.height] ?? 'border-l-slate-300'}
+                  />
+                  {slot.lunchBreakAfter && (
+                    <div className="my-1.5 flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
+                      <span className="text-xs">☀️</span>
+                      <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                        Lunch break
+                      </span>
+                    </div>
+                  )}
+                </div>
               ))
             )}
           </SortableContext>

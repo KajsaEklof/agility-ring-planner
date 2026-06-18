@@ -46,6 +46,7 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 		SecsPerDogOther:   formInt(r, "secsPerDogOther"),
 		WalkMins:          formInt(r, "walkMins"),
 		ChangeMins:        formInt(r, "changeMins"),
+		LunchBreakMins:    formInt(r, "lunchBreakMins"),
 	}
 
 	plan, err := schedule.ParseXLSX(data, timing)
@@ -57,10 +58,9 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	if name := r.FormValue("showName"); name != "" {
 		plan.ShowName = name
 	}
-	plan.LunchBreakMins = formInt(r, "lunchBreakMins")
 
 	log.Printf("import: identifier=%q showName=%q lunchBreakMins=%d days=%d",
-		plan.Identifier, plan.ShowName, plan.LunchBreakMins, len(plan.DayPlans))
+		plan.Identifier, plan.ShowName, timing.LunchBreakMins, len(plan.DayPlans))
 	writeJSON(w, map[string]any{"success": true, "plan": plan})
 }
 

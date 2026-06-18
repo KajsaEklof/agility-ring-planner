@@ -33,14 +33,41 @@ function runDurationMins(cls: Class, timing: TimingConfig): number {
 export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   const slots = ring.slots ?? []
   if (slots.length === 0) return ring
+
   let cur = toMins(ring.startTime ?? '09:00')
-  const updated: ClassSlot[] = slots.map((slot, i) => {
+
+  // First pass: compute times without lunch break
+  const raw: ClassSlot[] = slots.map((slot, i) => {
     const gap = gapMins(i > 0 ? slots[i - 1].class : null, slot.class, timing)
     if (i > 0) cur += gap
     const start = cur
     cur += runDurationMins(slot.class, timing)
-    return { ...slot, startTime: toHHMM(start), endTime: toHHMM(cur), gapMins: gap }
+    return { ...slot, startTime: toHHMM(start), endTime: toHHMM(cur), gapMins: gap, lunchBreakAfter: false }
   })
+
+  const lb = timing.lunchBreakMins ?? 0
+  if (lb <= 0 || raw.length < 2) return { ...ring, slots: raw }
+
+  // Find boundary (end of slot i) closest to 13:00
+  const LUNCH = 13 * 60
+  let breakAfter = 0
+  let bestDist = Math.abs(toMins(raw[0].endTime) - LUNCH)
+  for (let i = 1; i < raw.length - 1; i++) {
+    const dist = Math.abs(toMins(raw[i].endTime) - LUNCH)
+    if (dist < bestDist) { bestDist = dist; breakAfter = i }
+  }
+
+  // Shift all slots after the break and flag the break marker
+  const updated = raw.map((slot, i) => {
+    if (i === breakAfter) return { ...slot, lunchBreakAfter: true }
+    if (i > breakAfter) return {
+      ...slot,
+      startTime: toHHMM(toMins(slot.startTime) + lb),
+      endTime: toHHMM(toMins(slot.endTime) + lb),
+    }
+    return slot
+  })
+
   return { ...ring, slots: updated }
 }
 

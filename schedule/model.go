@@ -136,10 +136,11 @@ type TimingConfig struct {
 	SecsPerDogOther   int `json:"secsPerDogOther"`   // seconds per dog for Jumping/Steeplechase (default 60)
 	WalkMins          int `json:"walkMins"`           // course walk before every class (default 10)
 	ChangeMins        int `json:"changeMins"`         // additional time for a course change on top of walk (default 15)
+	LunchBreakMins    int `json:"lunchBreakMins"`     // 0 = no lunch break; inserted at boundary closest to 13:00 per ring
 }
 
 func DefaultTiming() TimingConfig {
-	return TimingConfig{SecsPerDogAgility: 90, SecsPerDogOther: 60, WalkMins: 10, ChangeMins: 15}
+	return TimingConfig{SecsPerDogAgility: 90, SecsPerDogOther: 60, WalkMins: 10, ChangeMins: 15, LunchBreakMins: 0}
 }
 
 func (tc TimingConfig) secsPerDogForType(t ClassType) int {
@@ -195,10 +196,11 @@ func timeOverlap(as, ae, bs, be time.Time) bool {
 
 // ClassSlot is a class placed in a ring with computed clock times.
 type ClassSlot struct {
-	Class     *Class    `json:"class"`
-	StartTime time.Time `json:"startTime"`
-	EndTime   time.Time `json:"endTime"`
-	GapMins   int       `json:"gapMins"`
+	Class           *Class    `json:"class"`
+	StartTime       time.Time `json:"startTime"`
+	EndTime         time.Time `json:"endTime"`
+	GapMins         int       `json:"gapMins"`
+	LunchBreakAfter bool      `json:"lunchBreakAfter,omitempty"` // lunch break follows this slot
 }
 
 func (s *ClassSlot) StartStr() string { return s.StartTime.Format("15:04") }
@@ -207,26 +209,29 @@ func (s *ClassSlot) EndStr() string   { return s.EndTime.Format("15:04") }
 // MarshalJSON serialises times as "HH:MM" strings so the JS client can read them directly.
 func (s *ClassSlot) MarshalJSON() ([]byte, error) {
 	type wire struct {
-		Class     *Class `json:"class"`
-		StartTime string `json:"startTime"`
-		EndTime   string `json:"endTime"`
-		GapMins   int    `json:"gapMins"`
+		Class           *Class `json:"class"`
+		StartTime       string `json:"startTime"`
+		EndTime         string `json:"endTime"`
+		GapMins         int    `json:"gapMins"`
+		LunchBreakAfter bool   `json:"lunchBreakAfter,omitempty"`
 	}
 	return json.Marshal(wire{
-		Class:     s.Class,
-		StartTime: s.StartTime.Format("15:04"),
-		EndTime:   s.EndTime.Format("15:04"),
-		GapMins:   s.GapMins,
+		Class:           s.Class,
+		StartTime:       s.StartTime.Format("15:04"),
+		EndTime:         s.EndTime.Format("15:04"),
+		GapMins:         s.GapMins,
+		LunchBreakAfter: s.LunchBreakAfter,
 	})
 }
 
 // UnmarshalJSON accepts "HH:MM" strings back from the client (e.g. on export).
 func (s *ClassSlot) UnmarshalJSON(data []byte) error {
 	type wire struct {
-		Class     *Class `json:"class"`
-		StartTime string `json:"startTime"`
-		EndTime   string `json:"endTime"`
-		GapMins   int    `json:"gapMins"`
+		Class           *Class `json:"class"`
+		StartTime       string `json:"startTime"`
+		EndTime         string `json:"endTime"`
+		GapMins         int    `json:"gapMins"`
+		LunchBreakAfter bool   `json:"lunchBreakAfter,omitempty"`
 	}
 	var w wire
 	if err := json.Unmarshal(data, &w); err != nil {
@@ -234,6 +239,7 @@ func (s *ClassSlot) UnmarshalJSON(data []byte) error {
 	}
 	s.Class = w.Class
 	s.GapMins = w.GapMins
+	s.LunchBreakAfter = w.LunchBreakAfter
 	base := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if t, err := time.Parse("15:04", w.StartTime); err == nil {
 		s.StartTime = base.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
@@ -320,12 +326,11 @@ type DayPlan struct {
 // ShowPlan is the top-level structure for a full show, parsed from an Agility Plaza XLSX file.
 // OverviewCells preserves the raw Overview tab content for round-trip export.
 type ShowPlan struct {
-	Identifier     string       `json:"identifier"`     // Agility Plaza show ID
-	ShowName       string       `json:"showName"`       // user-supplied display name
-	DayPlans       []*DayPlan   `json:"dayPlans"`
-	Timing         TimingConfig `json:"timing"`
-	LunchBreakMins int          `json:"lunchBreakMins"` // 0 = no lunch break; >0 = break duration in minutes
-	OverviewCells  [][]string   `json:"overviewCells"`  // raw Overview tab, preserved unchanged on export
+	Identifier    string       `json:"identifier"`    // Agility Plaza show ID
+	ShowName      string       `json:"showName"`      // user-supplied display name
+	DayPlans      []*DayPlan   `json:"dayPlans"`
+	Timing        TimingConfig `json:"timing"`
+	OverviewCells [][]string   `json:"overviewCells"` // raw Overview tab, preserved unchanged on export
 }
 
 // ---- ScheduleOptions ----

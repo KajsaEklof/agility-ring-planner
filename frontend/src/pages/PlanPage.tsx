@@ -65,7 +65,9 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
       <header className="border-b bg-background/95 backdrop-blur sticky top-0 z-10">
         <div className="max-w-screen-2xl mx-auto px-6 py-3 flex items-center gap-4">
           <div>
-            <h1 className="text-lg font-semibold tracking-tight">Ring Planner</h1>
+            <h1 className="text-lg font-semibold tracking-tight">
+              {plan.showName || 'Ring Planner'}
+            </h1>
             {plan.identifier && (
               <p className="text-xs text-muted-foreground">Show ID: {plan.identifier}</p>
             )}
@@ -98,7 +100,7 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
       </header>
 
       {/* Day tabs */}
-      <main className="flex-1 max-w-screen-2xl mx-auto w-full px-6 py-6 overflow-x-hidden">
+      <main className="flex-1 mx-auto w-full px-6 py-6 overflow-x-hidden">
         {plan.dayPlans.length === 0 ? (
           <div className="text-center text-muted-foreground py-24">No day plans found in this file.</div>
         ) : (
