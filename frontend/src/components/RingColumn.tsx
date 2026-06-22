@@ -13,6 +13,7 @@ interface Props {
   timing: TimingConfig
   onRingChange: (ring: Ring) => void
   onEditRing: (ring: Ring) => void
+  onDismissLunch: (ring: Ring) => void
 }
 
 const HEIGHT_COLORS: Record<string, string> = {
@@ -23,7 +24,7 @@ const HEIGHT_COLORS: Record<string, string> = {
   Anysize:      'border-l-slate-400',
 }
 
-export default function RingColumn({ ring, clashes, onEditRing }: Props) {
+export default function RingColumn({ ring, clashes, onEditRing, onDismissLunch }: Props) {
   const slots = ring.slots ?? []
   const totalEntries = slots.reduce((n, s) => n + s.class.entries, 0)
 
@@ -85,9 +86,17 @@ export default function RingColumn({ ring, clashes, onEditRing }: Props) {
                   {slot.lunchBreakAfter && (
                     <div className="my-1.5 flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
                       <span className="text-xs">☀️</span>
-                      <span className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                      <span className="text-xs font-medium text-amber-700 dark:text-amber-400 flex-1">
                         Lunch break
                       </span>
+                      <button
+                        type="button"
+                        onClick={() => onDismissLunch(ring)}
+                        className="text-amber-500 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-300 leading-none"
+                        aria-label="Remove lunch break"
+                      >
+                        ×
+                      </button>
                     </div>
                   )}
                 </div>

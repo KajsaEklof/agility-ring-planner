@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { PlusCircle } from 'lucide-react'
 import {
   DndContext,
@@ -70,10 +70,10 @@ function moveItem(
     const rn = parseInt(fromId.split('-')[1])
     rings = rings.map(r => {
       if (r.number !== rn) return r
-      const slot = r.slots.find(s => s.class.number === classNum)
+      const slot = (r.slots ?? []).find(s => s.class.number === classNum)
       movingSlot = slot
       movingClass = slot?.class
-      return { ...r, slots: r.slots.filter(s => s.class.number !== classNum) }
+      return { ...r, slots: (r.slots ?? []).filter(s => s.class.number !== classNum) }
     })
   } else {
     movingClass = unassigned.find(c => c.number === classNum)
@@ -89,7 +89,7 @@ function moveItem(
     const rn = parseInt(toId.split('-')[1])
     rings = rings.map(r => {
       if (r.number !== rn) return r
-      const slots = [...r.slots]
+      const slots = [...(r.slots ?? [])]
       const overIdx = isNaN(overNum) ? -1 : slots.findIndex(s => s.class.number === overNum)
       if (overIdx >= 0) slots.splice(overIdx, 0, newSlot)
       else slots.push(newSlot)
@@ -149,6 +149,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [activeSlot, setActiveSlot] = useState<ClassSlot | null>(null)
   const [editingRing, setEditingRing] = useState<Ring | null>(null)
+  const [undoRing, setUndoRing] = useState<Ring | null>(null)
+  const undoTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   // Sync when parent updates (but not mid-drag)
   useEffect(() => {
@@ -223,6 +225,20 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     onDayChange(next)
   }
 
+  function dismissLunch(ring: Ring) {
+    setUndoRing(ring)
+    if (undoTimer.current) clearTimeout(undoTimer.current)
+    undoTimer.current = setTimeout(() => setUndoRing(null), 5000)
+    saveRing({ ...ring, lunchBreakEnabled: false })
+  }
+
+  function undoDismiss() {
+    if (!undoRing) return
+    if (undoTimer.current) clearTimeout(undoTimer.current)
+    saveRing({ ...undoRing, lunchBreakEnabled: undoRing.lunchBreakEnabled ?? true })
+    setUndoRing(null)
+  }
+
   return (
     <DndContext
       sensors={sensors}
@@ -267,6 +283,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
                 onDayChange({ ...currentDay, rings })
               }}
               onEditRing={setEditingRing}
+              onDismissLunch={dismissLunch}
             />
           ))}
 
@@ -299,9 +316,24 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
 
       <RingEditDialog
         ring={editingRing}
+        timing={timing}
         onSave={saveRing}
         onClose={() => setEditingRing(null)}
       />
+
+      {/* Undo toast — bottom right */}
+      {undoRing && (
+        <div className="fixed bottom-4 right-4 z-50 flex items-center gap-3 rounded-lg border bg-background px-4 py-3 shadow-lg text-sm">
+          <span className="text-muted-foreground">Lunch break removed</span>
+          <button
+            type="button"
+            onClick={undoDismiss}
+            className="font-medium text-primary hover:underline"
+          >
+            Undo
+          </button>
+        </div>
+      )}
     </DndContext>
   )
 }

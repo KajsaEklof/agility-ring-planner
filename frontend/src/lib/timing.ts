@@ -46,16 +46,24 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   })
 
   const lb = timing.lunchBreakMins ?? 0
-  if (lb <= 0 || raw.length < 2) return { ...ring, slots: raw }
+  const lunchActive = ring.lunchBreakEnabled ?? (lb > 0)
+  if (!lunchActive || lb <= 0 || raw.length < 2) return { ...ring, slots: raw }
 
-  // Find boundary (end of slot i) closest to 13:00
+  // Find the boundary (end of slot i) closest to 13:00, but only consider
+  // boundaries where the class ends between 11:00 and 15:00. If no boundary
+  // falls in that window, skip the lunch break entirely.
   const LUNCH = 13 * 60
-  let breakAfter = 0
-  let bestDist = Math.abs(toMins(raw[0].endTime) - LUNCH)
-  for (let i = 1; i < raw.length - 1; i++) {
-    const dist = Math.abs(toMins(raw[i].endTime) - LUNCH)
+  const WINDOW_MIN = 11 * 60
+  const WINDOW_MAX = 13 * 60
+  let breakAfter = -1
+  let bestDist = Infinity
+  for (let i = 0; i < raw.length - 1; i++) {
+    const endMins = toMins(raw[i].endTime)
+    if (endMins < WINDOW_MIN || endMins > WINDOW_MAX) continue
+    const dist = Math.abs(endMins - LUNCH)
     if (dist < bestDist) { bestDist = dist; breakAfter = i }
   }
+  if (breakAfter === -1) return { ...ring, slots: raw }
 
   // Shift all slots after the break by the full lunch duration, then pull back
   // by walkMins — handlers walk the course during lunch so the walk before the

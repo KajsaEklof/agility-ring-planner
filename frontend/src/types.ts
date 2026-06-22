@@ -25,6 +25,7 @@ export interface Ring {
   startTime?: string
   note?: string
   slots: ClassSlot[]
+  lunchBreakEnabled?: boolean  // undefined = inherit global setting
 }
 
 export interface Clash {

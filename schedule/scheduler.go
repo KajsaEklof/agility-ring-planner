@@ -438,16 +438,27 @@ func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
 		return slots
 	}
 
-	// Find the boundary (end of slot i) closest to 13:00.
+	// Find the boundary (end of slot i) closest to 13:00, but only consider
+	// boundaries where the class ends between 11:00 and 15:00. If no boundary
+	// falls in that window, skip the lunch break entirely.
 	lunch := time.Date(start.Year(), start.Month(), start.Day(), 13, 0, 0, 0, start.Location())
-	breakAfter := 0
-	bestDelta := absDuration(slots[0].EndTime.Sub(lunch))
-	for i := 1; i < len(slots)-1; i++ {
-		d := absDuration(slots[i].EndTime.Sub(lunch))
+	windowMin := time.Date(start.Year(), start.Month(), start.Day(), 11, 0, 0, 0, start.Location())
+	windowMax := time.Date(start.Year(), start.Month(), start.Day(), 13, 0, 0, 0, start.Location())
+	breakAfter := -1
+	bestDelta := time.Duration(1<<63 - 1)
+	for i := 0; i < len(slots)-1; i++ {
+		end := slots[i].EndTime
+		if end.Before(windowMin) || end.After(windowMax) {
+			continue
+		}
+		d := absDuration(end.Sub(lunch))
 		if d < bestDelta {
 			bestDelta = d
 			breakAfter = i
 		}
+	}
+	if breakAfter == -1 {
+		return slots
 	}
 
 	// Shift all slots after the break point by the full lunch duration.

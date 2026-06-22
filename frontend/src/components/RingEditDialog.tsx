@@ -8,31 +8,35 @@ import {
 } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
-import type { Ring } from '../types'
+import type { Ring, TimingConfig } from '../types'
 
 interface Props {
-  ring: Ring | null   // null = dialog closed
+  ring: Ring | null
+  timing: TimingConfig
   onSave: (updated: Ring) => void
   onClose: () => void
 }
 
-export default function RingEditDialog({ ring, onSave, onClose }: Props) {
+export default function RingEditDialog({ ring, timing, onSave, onClose }: Props) {
   const [judge, setJudge] = useState('')
   const [startTime, setStartTime] = useState('')
   const [name, setName] = useState('')
+  const [lunchBreakEnabled, setLunchBreakEnabled] = useState(true)
 
   useEffect(() => {
     if (ring) {
       setJudge(ring.judge ?? '')
       setStartTime(ring.startTime ?? '09:00')
       setName(ring.name ?? '')
+      setLunchBreakEnabled(ring.lunchBreakEnabled ?? (timing.lunchBreakMins > 0))
     }
-  }, [ring])
+  }, [ring, timing.lunchBreakMins])
 
   function handleSave() {
     if (!ring) return
-    onSave({ ...ring, name, judge, startTime })
+    onSave({ ...ring, name, judge, startTime, lunchBreakEnabled })
     onClose()
   }
 
@@ -56,6 +60,15 @@ export default function RingEditDialog({ ring, onSave, onClose }: Props) {
             <FieldLabel>Start time</FieldLabel>
             <Input type="time" value={startTime} onChange={e => setStartTime(e.target.value)} />
           </Field>
+          {timing.lunchBreakMins > 0 && (
+            <Field orientation="horizontal">
+              <Checkbox
+                checked={lunchBreakEnabled}
+                onCheckedChange={checked => setLunchBreakEnabled(checked === true)}
+              />
+              <FieldLabel>Include lunch break</FieldLabel>
+            </Field>
+          )}
         </FieldGroup>
 
         <DialogFooter>
