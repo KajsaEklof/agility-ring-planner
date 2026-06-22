@@ -5,9 +5,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
+import { Info } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import type { TimingConfig } from '../types'
 
 interface Props {
@@ -17,20 +19,15 @@ interface Props {
   onChange: (timing: TimingConfig) => void
 }
 
-const onNum = (onChange: (n: number) => void) =>
-  (e: React.ChangeEvent<HTMLInputElement>) => {
-    const n = parseInt(e.target.value, 10)
-    if (!isNaN(n)) onChange(n)
-  }
-
 export default function SettingsDrawer({ open, onClose, timing, onChange }: Props) {
   const lunchEnabled = (timing.lunchBreakMins ?? 0) > 0
+  const num = (e: React.ChangeEvent<HTMLInputElement>) => parseInt(e.target.value, 10)
 
   return (
     <Sheet open={open} onOpenChange={o => { if (!o) onClose() }}>
       <SheetContent side="right">
         <SheetHeader>
-          <SheetTitle>Timing settings</SheetTitle>
+          <SheetTitle>Show settings</SheetTitle>
           <SheetDescription>
             Changes apply immediately and recalculate all ring timings and clash detection.
           </SheetDescription>
@@ -40,27 +37,34 @@ export default function SettingsDrawer({ open, onClose, timing, onChange }: Prop
           <FieldGroup>
             <Field>
               <FieldLabel>Agility — secs per dog</FieldLabel>
-              <Input type="number" min={10} max={180} value={timing.secsPerDogAgility}
-                onChange={onNum(n => onChange({ ...timing, secsPerDogAgility: n }))} />
+              <Input type="number" value={timing.secsPerDogAgility} placeholder="90"
+                onChange={e => onChange({ ...timing, secsPerDogAgility: num(e) })} />
             </Field>
 
             <Field>
               <FieldLabel>Jumping / Steeplechase — secs per dog</FieldLabel>
-              <Input type="number" min={10} max={180} value={timing.secsPerDogOther}
-                onChange={onNum(n => onChange({ ...timing, secsPerDogOther: n }))} />
+              <Input type="number" value={timing.secsPerDogOther} placeholder="60"
+                onChange={e => onChange({ ...timing, secsPerDogOther: num(e) })} />
             </Field>
 
             <Field>
               <FieldLabel>Course walk (min)</FieldLabel>
-              <Input type="number" min={0} max={30} value={timing.walkMins}
-                onChange={onNum(n => onChange({ ...timing, walkMins: n }))} />
+              <Input type="number" value={timing.walkMins} placeholder="5"
+                onChange={e => onChange({ ...timing, walkMins: num(e) })} />
             </Field>
 
             <Field>
-              <FieldLabel>Course change (min)</FieldLabel>
-              <FieldDescription>Added on top of walk</FieldDescription>
-              <Input type="number" min={0} max={60} value={timing.changeMins}
-                onChange={onNum(n => onChange({ ...timing, changeMins: n }))} />
+              <FieldLabel className="flex items-center gap-1">
+                Course change (min)
+                <Tooltip>
+                  <TooltipTrigger className="cursor-default text-muted-foreground">
+                    <Info size={13} />
+                  </TooltipTrigger>
+                  <TooltipContent>Added on top of walk time</TooltipContent>
+                </Tooltip>
+              </FieldLabel>
+              <Input type="number" value={timing.changeMins} placeholder="10" 
+                onChange={e => onChange({ ...timing, changeMins: num(e) })} />
             </Field>
 
             <Field orientation="horizontal">
@@ -75,16 +79,23 @@ export default function SettingsDrawer({ open, onClose, timing, onChange }: Prop
 
             {lunchEnabled && (
               <Field className="pl-6">
-                <FieldLabel>Lunch break duration (min)</FieldLabel>
-                <FieldDescription>Inserted at the class boundary closest to 13:00</FieldDescription>
-                <Input type="number" min={5} max={120} value={timing.lunchBreakMins}
-                  onChange={onNum(n => onChange({ ...timing, lunchBreakMins: n }))} />
+                <FieldLabel className="flex items-center gap-1">
+                  Lunch break duration (min)
+                  <Tooltip>
+                    <TooltipTrigger className="cursor-default text-muted-foreground">
+                      <Info size={13} />
+                    </TooltipTrigger>
+                    <TooltipContent>Inserted at the class boundary closest to 13:00</TooltipContent>
+                  </Tooltip>
+                </FieldLabel>
+                <Input type="number" value={timing.lunchBreakMins}
+                  onChange={e => onChange({ ...timing, lunchBreakMins: num(e) })} />
               </Field>
             )}
 
             <div className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
               <span className="font-medium text-foreground">Defaults: </span>
-              90s agility · 60s other · 10 min walk · 15 min change
+              90s agility · 60s other · 5 min walk · 10 min change
             </div>
           </FieldGroup>
         </div>

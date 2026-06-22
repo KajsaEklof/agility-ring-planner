@@ -140,7 +140,7 @@ type TimingConfig struct {
 }
 
 func DefaultTiming() TimingConfig {
-	return TimingConfig{SecsPerDogAgility: 90, SecsPerDogOther: 60, WalkMins: 10, ChangeMins: 15, LunchBreakMins: 0}
+	return TimingConfig{SecsPerDogAgility: 90, SecsPerDogOther: 60, WalkMins: 5, ChangeMins: 10, LunchBreakMins: 0}
 }
 
 func (tc TimingConfig) secsPerDogForType(t ClassType) int {

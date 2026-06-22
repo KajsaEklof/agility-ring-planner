@@ -4,7 +4,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Field, FieldDescription, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
+import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
+import { Info } from 'lucide-react'
 import type { ShowPlan } from '../types'
 
 interface Props {
@@ -22,23 +24,18 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
 
+  const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
 
   const [showName, setShowName] = useState('')
   const [timing, setTiming] = useState(DEFAULT_TIMING)
-  const [lunchBreak, setLunchBreak] = useState(false)
+  const [lunchBreak, setLunchBreak] = useState(true)
   const [lunchBreakMins, setLunchBreakMins] = useState(30)
 
-  const setTimingField = (key: keyof typeof DEFAULT_TIMING, n: number) =>
-    setTiming(t => ({ ...t, [key]: n }))
-
-  const onNumChange = (onChange: (n: number) => void) =>
-    (e: React.ChangeEvent<HTMLInputElement>) => {
-      const n = parseInt(e.target.value, 10)
-      if (!isNaN(n)) onChange(n)
-    }
+  const setTimingField = (key: keyof typeof DEFAULT_TIMING, e: React.ChangeEvent<HTMLInputElement>) =>
+    setTiming(t => ({ ...t, [key]: parseInt(e.target.value, 10) }))
 
   const upload = useCallback(async (file: File) => {
     setLoading(true)
@@ -68,14 +65,14 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDragging(false)
-    const file = e.dataTransfer.files[0]
-    if (file) upload(file)
-  }, [upload])
+    const f = e.dataTransfer.files[0]
+    if (f) setFile(f)
+  }, [])
 
   const onFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (file) upload(file)
-  }, [upload])
+    const f = e.target.files?.[0]
+    if (f) setFile(f)
+  }, [])
 
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-6">
@@ -100,7 +97,7 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                 <FieldLabel>Show name</FieldLabel>
                 <Input
                   type="text"
-                  placeholder="e.g. Kelluki Summer Show 2026"
+                  placeholder="Enter name of show..."
                   value={showName}
                   onChange={e => setShowName(e.target.value)}
                 />
@@ -122,12 +119,20 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                   onDragLeave={() => setDragging(false)}
                   onDrop={onDrop}
                 >
-                  {loading ? (
-                    <div className="flex flex-col items-center gap-2 text-muted-foreground">
-                      <svg className="animate-spin" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                        <path d="M21 12a9 9 0 1 1-6.219-8.56" />
+                  {file ? (
+                    <div className="flex flex-col items-center gap-2">
+                      <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="text-primary">
+                        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+                        <polyline points="14 2 14 8 20 8" />
+                        <polyline points="9 11 12 14 15 11" />
+                        <line x1="12" y1="14" x2="12" y2="8" />
                       </svg>
-                      <span className="text-sm">Importing…</span>
+                      <span className="text-sm font-medium">{file.name}</span>
+                      <Button variant="ghost" size="sm" type="button"
+                        onClick={e => { e.preventDefault(); setFile(null) }}
+                        className="text-xs text-muted-foreground h-auto py-0">
+                        Remove
+                      </Button>
                     </div>
                   ) : (
                     <div className="flex flex-col items-center gap-2 text-muted-foreground">
@@ -139,12 +144,8 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                       </svg>
                       <span className="text-sm">Drop your file here</span>
                       <span className="text-xs">or</span>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        type="button"
-                        onClick={e => { e.preventDefault(); inputRef.current?.click() }}
-                      >
+                      <Button variant="outline" size="sm" type="button"
+                        onClick={e => { e.preventDefault(); inputRef.current?.click() }}>
                         Browse files
                       </Button>
                     </div>
@@ -166,25 +167,31 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                 <div className="grid grid-cols-2 gap-3">
                   <Field>
                     <FieldLabel>Agility — secs per dog</FieldLabel>
-                    <Input type="number" min={10} max={180} value={timing.secsPerDogAgility}
-                      onChange={onNumChange(n => setTimingField('secsPerDogAgility', n))} />
-
+                    <Input type="number" value={timing.secsPerDogAgility} placeholder="90"
+                      onChange={e => setTimingField('secsPerDogAgility', e)} />
                   </Field>
                   <Field>
                     <FieldLabel>Jumping / Steeplechase</FieldLabel>
-                    <Input type="number" min={10} max={180} value={timing.secsPerDogOther}
-                      onChange={onNumChange(n => setTimingField('secsPerDogOther', n))} />
+                    <Input type="number" value={timing.secsPerDogOther} placeholder="60"
+                      onChange={e => setTimingField('secsPerDogOther', e)} />
                   </Field>
                   <Field>
                     <FieldLabel>Course walk (min)</FieldLabel>
-                    <Input type="number" min={0} max={30} value={timing.walkMins}
-                      onChange={onNumChange(n => setTimingField('walkMins', n))} />
+                    <Input type="number" value={timing.walkMins} placeholder="5"
+                      onChange={e => setTimingField('walkMins', e)} />
                   </Field>
                   <Field>
-                    <FieldLabel>Course change (min)</FieldLabel>
-                    <Input type="number" min={0} max={60} value={timing.changeMins}
-                      onChange={onNumChange(n => setTimingField('changeMins', n))} />
-                      <FieldDescription>Added on top of walk</FieldDescription>
+                    <FieldLabel className="flex items-center gap-1">
+                      Course change (min)
+                      <Tooltip>
+                        <TooltipTrigger className="cursor-default text-muted-foreground">
+                          <Info size={13} />
+                        </TooltipTrigger>
+                        <TooltipContent>Added on top of walk time</TooltipContent>
+                      </Tooltip>
+                    </FieldLabel>
+                    <Input type="number" value={timing.changeMins} placeholder="10"
+                      onChange={e => setTimingField('changeMins', e)} />
                   </Field>
                 </div>
               </FieldSet>
@@ -200,14 +207,22 @@ export default function UploadPage({ onPlanLoaded }: Props) {
               {lunchBreak && (
                 <Field className="pl-6">
                   <FieldLabel>Lunch break duration (min)</FieldLabel>
-                  <Input type="number" min={5} max={120} value={lunchBreakMins}
-                    onChange={onNumChange(setLunchBreakMins)} />
+                  <Input type="number" value={lunchBreakMins} placeholder="30"
+                    onChange={e => setLunchBreakMins(parseInt(e.target.value, 10))} />
                 </Field>
               )}
 
               {error && (
                 <p className="text-sm text-destructive">{error}</p>
               )}
+
+              <Button
+                className="w-full"
+                disabled={!file || loading}
+                onClick={() => file && upload(file)}
+              >
+                {loading ? 'Importing…' : 'Generate plan'}
+              </Button>
 
             </FieldGroup>
           </CardContent>

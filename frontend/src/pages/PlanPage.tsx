@@ -87,7 +87,7 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
               className="gap-1.5"
             >
               <Settings size={14} />
-              Timing
+              Show settings
             </Button>
             <Button variant="outline" size="sm" onClick={() => navigate('/')}>
               Import new
