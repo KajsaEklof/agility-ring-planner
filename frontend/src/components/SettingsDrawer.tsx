@@ -88,7 +88,7 @@ export default function SettingsDrawer({ open, onClose, timing, onChange }: Prop
                     <TooltipContent>Inserted at the class boundary closest to 13:00</TooltipContent>
                   </Tooltip>
                 </FieldLabel>
-                <Input type="number" value={timing.lunchBreakMins}
+                <Input type="number" min={30} value={timing.lunchBreakMins}
                   onChange={e => onChange({ ...timing, lunchBreakMins: num(e) })} />
               </Field>
             )}

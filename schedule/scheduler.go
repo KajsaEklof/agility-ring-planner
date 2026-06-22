@@ -450,11 +450,24 @@ func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
 		}
 	}
 
-	// Shift all slots after the break point.
-	shift := time.Duration(tc.LunchBreakMins) * time.Minute
+	// Shift all slots after the break point by the full lunch duration.
+	lunchShift := time.Duration(tc.LunchBreakMins) * time.Minute
 	for i := breakAfter + 1; i < len(slots); i++ {
-		slots[i].StartTime = slots[i].StartTime.Add(shift)
-		slots[i].EndTime = slots[i].EndTime.Add(shift)
+		slots[i].StartTime = slots[i].StartTime.Add(lunchShift)
+		slots[i].EndTime = slots[i].EndTime.Add(lunchShift)
+	}
+
+	// Handlers walk the course during lunch, so the walk time before the first
+	// class after the break is waived. Pull all subsequent slots back by walkMins
+	// and reduce the gap stored on the first post-lunch slot.
+	walkSaved := time.Duration(tc.WalkMins) * time.Minute
+	for i := breakAfter + 1; i < len(slots); i++ {
+		slots[i].StartTime = slots[i].StartTime.Add(-walkSaved)
+		slots[i].EndTime = slots[i].EndTime.Add(-walkSaved)
+	}
+	slots[breakAfter+1].GapMins -= tc.WalkMins
+	if slots[breakAfter+1].GapMins < 0 {
+		slots[breakAfter+1].GapMins = 0
 	}
 
 	// Record where the break sits so the client can render it.

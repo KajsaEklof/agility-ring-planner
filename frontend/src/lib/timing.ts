@@ -57,13 +57,22 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
     if (dist < bestDist) { bestDist = dist; breakAfter = i }
   }
 
-  // Shift all slots after the break and flag the break marker
+  // Shift all slots after the break by the full lunch duration, then pull back
+  // by walkMins — handlers walk the course during lunch so the walk before the
+  // first class after the break is waived. Course-change time is retained.
+  const walk = timing.walkMins
   const updated = raw.map((slot, i) => {
     if (i === breakAfter) return { ...slot, lunchBreakAfter: true }
+    if (i === breakAfter + 1) return {
+      ...slot,
+      gapMins: Math.max(0, slot.gapMins - walk),
+      startTime: toHHMM(toMins(slot.startTime) + lb - walk),
+      endTime: toHHMM(toMins(slot.endTime) + lb - walk),
+    }
     if (i > breakAfter) return {
       ...slot,
-      startTime: toHHMM(toMins(slot.startTime) + lb),
-      endTime: toHHMM(toMins(slot.endTime) + lb),
+      startTime: toHHMM(toMins(slot.startTime) + lb - walk),
+      endTime: toHHMM(toMins(slot.endTime) + lb - walk),
     }
     return slot
   })

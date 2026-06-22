@@ -207,7 +207,7 @@ export default function UploadPage({ onPlanLoaded }: Props) {
               {lunchBreak && (
                 <Field className="pl-6">
                   <FieldLabel>Lunch break duration (min)</FieldLabel>
-                  <Input type="number" value={lunchBreakMins} placeholder="30"
+                  <Input type="number" min={30} value={lunchBreakMins} placeholder="30"
                     onChange={e => setLunchBreakMins(parseInt(e.target.value, 10))} />
                 </Field>
               )}

@@ -2,12 +2,8 @@ import { useSortable } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import type { ClassSlot } from '../types'
 
-// "08:30" → "8.30am", "13:05" → "1.05pm"
 function formatTime(t: string): string {
-  const [h, m] = t.split(':').map(Number)
-  const period = h < 12 ? 'am' : 'pm'
-  const hour = h % 12 || 12
-  return `${hour}.${String(m).padStart(2, '0')}${period}`
+  return t
 }
 
 interface Props {

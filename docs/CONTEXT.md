@@ -44,7 +44,11 @@ A row in the XLSX of the form `Heights: 400,300,200`, appearing immediately befo
 
 ## Lunch Break
 
-A configurable dead-time gap (30 or 60 minutes) inserted once per ring, at the class boundary whose midpoint is closest to 13:00. Shifts the start times of all subsequent classes forward. Affects clash detection. Does **not** appear in the exported XLSX.
+A configurable break (minimum 30 minutes) inserted once per ring, at the class boundary whose end time is closest to 13:00. The judge receives the full configured break duration. Shifts the start times of all subsequent classes forward.
+
+**Walk waiver:** handlers walk the next course during the lunch break, so the course walk time before the first class after lunch is not charged. If that class requires a course change (different grade range or type), the course-change time is still added after the break — only the walk portion is waived.
+
+Affects clash detection. Does **not** appear in the exported XLSX.
 
 ---
 
@@ -125,15 +129,15 @@ A new course must be built when the **grade range** or **class type** changes. A
 
 ## Course Walk
 
-A 10-minute period before every class during which handlers walk the course without their dogs. Applies to **every** class — including height changes on the same course. The walk before the **first class** of the day occurs before the show start time, so the first class begins exactly at the configured start time (no gap is added in the schedule).
+A 5-minute period (default, configurable) before every class during which handlers walk the course without their dogs. Applies to **every** class — including height changes on the same course. The walk before the **first class** of the day occurs before the show start time, so the first class begins exactly at the configured start time (no gap is added in the schedule).
 
 ---
 
 ## Course Change
 
-Occurs when consecutive classes in the same ring differ in **grade range** or **class type**. Requires 15 minutes to rebuild the course, **plus** the standard 10-minute course walk = **25 minutes total** between those two classes.
+Occurs when consecutive classes in the same ring differ in **grade range** or **class type**. Requires 10 minutes to rebuild the course (default, configurable), **plus** the standard 5-minute course walk = **15 minutes total** between those two classes.
 
-A height change on the same course (same grade range, same type) incurs only the 10-minute course walk — no course change time.
+A height change on the same course (same grade range, same type) incurs only the 5-minute course walk — no course change time.
 
 ---
 
@@ -156,9 +160,10 @@ A class with *n* entries takes `n × seconds_per_dog` to run.
 `duration = preceding_gap + entries × seconds_per_dog`
 
 Where `seconds_per_dog` depends on class type (see **Run Time** above), and `preceding_gap` is:
-- **10 min** if the previous class in this ring was the same grade range **and** same type (height change only)
-- **25 min** if the previous class had a different grade range **or** different type (course change: 15 min rebuild + 10 min walk)
+- **5 min** if the previous class in this ring was the same grade range **and** same type (height change only — walk only)
+- **15 min** if the previous class had a different grade range **or** different type (course change: 10 min rebuild + 5 min walk)
 - **0 min** for the first class of the day — the course walk happens *before* the configured show start time, so the first class begins exactly at the start time
+- **0 min walk** for the first class after a lunch break — walk is waived (handlers walk during the break). Course-change time is still added if a new course is required.
 
 ---
 
