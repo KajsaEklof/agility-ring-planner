@@ -26,7 +26,7 @@ export function ClassCardDisplay({ slot, isClash, heightColor }: Props) {
     >
       <div className="flex items-baseline justify-between gap-1">
         <span className="font-medium text-foreground truncate">
-          #{cls.number} {cls.height} {cls.type}
+          #{cls.numberLabel ?? cls.number} {cls.height} {cls.type}
         </span>
         {isClash && <span className="text-destructive shrink-0 font-medium">!</span>}
       </div>

@@ -1,10 +1,11 @@
 import { Pencil } from 'lucide-react'
 import { useDroppable } from '@dnd-kit/core'
-import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable'
+import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
-import type { Ring, Clash, TimingConfig } from '../types'
+import type { ClassSlot, Ring, Clash, TimingConfig } from '../types'
 import ClassCard from './ClassCard'
 
 interface Props {
@@ -16,6 +17,31 @@ interface Props {
   onDismissLunch: (ring: Ring) => void
 }
 
+export type MixedItem = { type: 'class'; slot: ClassSlot } | { type: 'lunch' }
+
+export function lunchBreakId(ringNum: number): string {
+  return `lunch-break-${ringNum}`
+}
+
+export function buildMixed(ring: Ring, lunchActive: boolean): MixedItem[] {
+  const slots = ring.slots ?? []
+  const base: MixedItem[] = slots.map(slot => ({ type: 'class', slot }))
+  if (!lunchActive || slots.length < 2) return base
+
+  let insertIdx: number
+  if (ring.lunchBreakPosition !== undefined && ring.lunchBreakPosition >= 0 && ring.lunchBreakPosition < slots.length - 1) {
+    insertIdx = ring.lunchBreakPosition + 1
+  } else {
+    const breakIdx = slots.findIndex(s => s.lunchBreakAfter)
+    if (breakIdx === -1 || breakIdx >= slots.length - 1) return base
+    insertIdx = breakIdx + 1
+  }
+
+  const result = [...base]
+  result.splice(insertIdx, 0, { type: 'lunch' })
+  return result
+}
+
 const HEIGHT_COLORS: Record<string, string> = {
   Large:        'border-l-blue-500',
   Medium:       'border-l-green-600',
@@ -24,7 +50,33 @@ const HEIGHT_COLORS: Record<string, string> = {
   Anysize:      'border-l-slate-400',
 }
 
-export default function RingColumn({ ring, clashes, onEditRing, onDismissLunch }: Props) {
+function SortableLunchBreakCard({ ringNumber, onDismiss }: { ringNumber: number; onDismiss: () => void }) {
+  const id = lunchBreakId(ringNumber)
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id })
+
+  // dnd-kit requires inline style for the CSS transform — no alternative
+  const dragStyle = { transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0 : 1 }
+
+  return (
+    <div ref={setNodeRef} style={dragStyle} {...attributes} {...listeners}>
+      <div className="my-1.5 flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 cursor-grab active:cursor-grabbing select-none">
+        <span className="text-xs">☀️</span>
+        <span className="text-xs font-medium text-amber-700 dark:text-amber-400 flex-1">Lunch break</span>
+        <button
+          type="button"
+          onPointerDown={e => e.stopPropagation()}
+          onClick={onDismiss}
+          className="text-amber-500 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-300 leading-none"
+          aria-label="Remove lunch break"
+        >
+          ×
+        </button>
+      </div>
+    </div>
+  )
+}
+
+export default function RingColumn({ ring, clashes, timing, onEditRing, onDismissLunch }: Props) {
   const slots = ring.slots ?? []
   const totalEntries = slots.reduce((n, s) => n + s.class.entries, 0)
 
@@ -35,6 +87,11 @@ export default function RingColumn({ ring, clashes, onEditRing, onDismissLunch }
     if (c.ringA === ring.number) clashingClassNums.add(c.classA)
     if (c.ringB === ring.number) clashingClassNums.add(c.classB)
   }
+
+  const lunchActive = ring.lunchBreakEnabled !== false && (timing.lunchBreakMins ?? 0) > 0
+  const mixed = buildMixed(ring, lunchActive)
+  const lunchId = lunchBreakId(ring.number)
+  const sortableIds = mixed.map(item => item.type === 'lunch' ? lunchId : item.slot.class.number)
 
   return (
     <div className="min-w-[220px] flex-shrink-0 w-56">
@@ -70,37 +127,28 @@ export default function RingColumn({ ring, clashes, onEditRing, onDismissLunch }
             isOver ? 'bg-muted/50' : '',
           ].join(' ')}
         >
-          <SortableContext items={slots.map(s => s.class.number)} strategy={verticalListSortingStrategy}>
-            {slots.length === 0 ? (
+          <SortableContext items={sortableIds} strategy={verticalListSortingStrategy}>
+            {mixed.length === 0 ? (
               <div className="border-2 border-dashed border-border rounded-md h-12 flex items-center justify-center">
                 <span className="text-xs text-muted-foreground">Drop here</span>
               </div>
             ) : (
-              slots.map(slot => (
-                <div key={slot.class.number}>
-                  <ClassCard
-                    slot={slot}
-                    isClash={clashingClassNums.has(slot.class.number)}
-                    heightColor={HEIGHT_COLORS[slot.class.height] ?? 'border-l-slate-300'}
+              mixed.map((item) =>
+                item.type === 'lunch' ? (
+                  <SortableLunchBreakCard
+                    key="lunch-break"
+                    ringNumber={ring.number}
+                    onDismiss={() => onDismissLunch(ring)}
                   />
-                  {slot.lunchBreakAfter && (
-                    <div className="my-1.5 flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800">
-                      <span className="text-xs">☀️</span>
-                      <span className="text-xs font-medium text-amber-700 dark:text-amber-400 flex-1">
-                        Lunch break
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onDismissLunch(ring)}
-                        className="text-amber-500 hover:text-amber-700 dark:text-amber-500 dark:hover:text-amber-300 leading-none"
-                        aria-label="Remove lunch break"
-                      >
-                        ×
-                      </button>
-                    </div>
-                  )}
-                </div>
-              ))
+                ) : (
+                  <ClassCard
+                    key={item.slot.class.number}
+                    slot={item.slot}
+                    isClash={clashingClassNums.has(item.slot.class.number)}
+                    heightColor={HEIGHT_COLORS[item.slot.class.height] ?? 'border-l-slate-300'}
+                  />
+                )
+              )
             )}
           </SortableContext>
         </CardContent>

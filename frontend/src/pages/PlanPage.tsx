@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { Settings } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
@@ -52,10 +53,11 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
       a.download = 'ring-plan.xlsx'
       a.click()
       URL.revokeObjectURL(url)
+      toast.success('ring-plan.xlsx downloaded')
     } catch (e) {
-      console.error(e)
+      toast.error(e instanceof Error ? e.message : 'Export failed')
     } finally {
-      setExporting(false)
+      setTimeout(() => setExporting(false), 500) // keep button disabled for a short while to avoid double-clicks
     }
   }
 
@@ -69,7 +71,7 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
               {plan.showName || 'Ring Planner'}
             </h1>
             {plan.identifier && (
-              <p className="text-xs text-muted-foreground">Show ID: {plan.identifier}</p>
+              <p className="text-xs text-muted-foreground">Agility Plaza Show ID: {plan.identifier}</p>
             )}
           </div>
           <div className="ml-auto flex items-center gap-3">
@@ -92,7 +94,7 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
             <Button variant="outline" size="sm" onClick={() => navigate('/')}>
               Import new
             </Button>
-            <Button size="sm" onClick={exportPlan} disabled={exporting}>
+            <Button size="sm" onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
               {exporting ? 'Exporting…' : 'Export XLSX'}
             </Button>
           </div>

@@ -99,6 +99,7 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 
 	day := &DayPlan{
 		Date:       sheetName,
+		CellA1:     cellAt(rows[0], 0), // numeric identifier Agility Plaza places in A1
 		Rings:      make([]*Ring, 0),
 		Unassigned: make([]*Class, 0),
 		Clashes:    make([]Clash, 0),
@@ -193,19 +194,69 @@ func parseClassText(text string) *Class {
 		return nil
 	}
 
-	n, err := strconv.Atoi(parts[0])
+	// Parse class number — accept alphanumeric like "57a", "57b".
+	// The letter suffix is stored in NumberLabel for display/export; a synthetic
+	// unique integer is derived so dnd-kit IDs remain globally unique.
+	numStr := parts[0]
+	firstNonDigit := strings.IndexFunc(numStr, func(r rune) bool { return r < '0' || r > '9' })
+	var suffix string
+	var rawNum string
+	if firstNonDigit == 0 {
+		return nil // starts with a non-digit, not a valid class
+	} else if firstNonDigit > 0 {
+		rawNum = numStr[:firstNonDigit]
+		suffix = numStr[firstNonDigit:]
+	} else {
+		rawNum = numStr
+	}
+	n, err := strconv.Atoi(rawNum)
 	if err != nil {
 		return nil
 	}
-	cls.Number = n
-	cls.Height = parseHeight(parts[1])
-	cls.Format = inferFormat("", parts[1])
-	cls.Type = parseClassType(parts[2])
+	if suffix != "" {
+		// Encode suffix letter into the number so IDs are unique across the plan
+		// (e.g. "57a" → 57001, "57b" → 57002). Real class numbers stay below 1000.
+		suffixOrd := int(strings.ToLower(suffix)[0]-'a') + 1
+		cls.Number = n*1000 + suffixOrd
+		cls.NumberLabel = numStr
+	} else {
+		cls.Number = n
+	}
 
-	if len(parts) > 3 {
-		gradeStr := parts[3]
+	// Height — may contain a slash for combined-height classes (e.g. "Int/Lge", "Sml/Med").
+	// Store verbatim in that case; parseHeight handles the standard single values.
+	if strings.Contains(parts[1], "/") {
+		cls.Height = Height(parts[1])
+		cls.Format = FormatGraded // may be overridden below by Anysize detection
+	} else {
+		cls.Height = parseHeight(parts[1])
+		cls.Format = inferFormat("", parts[1])
+	}
+
+	// Everything after the height (parts[2:]) is the type name, optionally followed
+	// by a single grade token. A grade token starts with G or C immediately followed
+	// by a digit (e.g. "G1-3", "C4-7"). If the last token looks like a grade, it is
+	// split off; otherwise the whole remainder is the type name, which handles
+	// special classes like "Senior Jumping 60+", "Pairs Steeplechase", or
+	// combined-height Anysize classes generically.
+	typeParts := parts[2:]
+	if len(typeParts) > 1 && isGradeToken(typeParts[len(typeParts)-1]) {
+		gradeStr := typeParts[len(typeParts)-1]
 		cls.Format = inferFormat(gradeStr, "")
 		cls.Grades = parseGrades(gradeStr)
+		typeParts = typeParts[:len(typeParts)-1]
+	}
+
+	if len(typeParts) == 1 {
+		cls.Type = parseClassType(typeParts[0]) // normalise known single-word types
+	} else {
+		cls.Type = ClassType(strings.Join(typeParts, " ")) // preserve verbatim for special classes
+	}
+
+	// If the type name contains "anysize", mark as open format so clash detection
+	// ignores this class (it has its own separate entry pool).
+	if strings.Contains(strings.ToLower(string(cls.Type)), "anysize") {
+		cls.Format = FormatAnysize
 	}
 
 	cls.Name = buildName(cls)
@@ -346,6 +397,16 @@ func parseGrades(s string) []int {
 }
 
 func isDigit(b byte) bool { return b >= '0' && b <= '9' }
+
+// isGradeToken reports whether s is a grade token: starts with G/C immediately
+// followed by a digit (e.g. "G1-3", "C4-7", "G1").
+func isGradeToken(s string) bool {
+	if len(s) < 2 {
+		return false
+	}
+	first := s[0]
+	return (first == 'G' || first == 'g' || first == 'C' || first == 'c') && isDigit(s[1])
+}
 
 func buildName(c *Class) string {
 	if c.GradeLabel() != "" {

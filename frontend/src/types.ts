@@ -1,10 +1,11 @@
 export interface Class {
   number: number
+  numberLabel?: string  // set when class number has a letter suffix e.g. "57a"
   name: string
   format: 'G' | 'C' | 'Anysize' | 'ABC'
-  type: 'Agility' | 'Jumping' | 'Steeplechase'
+  type: string  // 'Agility' | 'Jumping' | 'Steeplechase' | special class names e.g. 'Pairs Steeplechase', 'Senior Jumping 60+'
   grades: number[]
-  height: 'Large' | 'Medium' | 'Small' | 'Intermediate' | 'Anysize'
+  height: string  // 'Large' | 'Medium' | 'Small' | 'Intermediate' | 'Anysize' | combined e.g. 'Int/Lge'
   entries: number
   agilityPlazaId?: string
   heightsAnnotation?: string
@@ -25,7 +26,8 @@ export interface Ring {
   startTime?: string
   note?: string
   slots: ClassSlot[]
-  lunchBreakEnabled?: boolean  // undefined = inherit global setting
+  lunchBreakEnabled?: boolean   // undefined = inherit global setting
+  lunchBreakPosition?: number   // index in slots after which lunch break sits; undefined = auto
 }
 
 export interface Clash {
@@ -39,6 +41,7 @@ export interface Clash {
 
 export interface DayPlan {
   date: string
+  cellA1?: string
   rings: Ring[]
   unassigned: Class[]
   clashes: Clash[]

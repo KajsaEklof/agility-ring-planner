@@ -17,18 +17,21 @@ const (
 	FormatABC      ClassFormat = "ABC"
 )
 
-// IsOpen returns true for Anysize and ABC classes.
-// These have a completely separate entry pool and never conflict with G/C classes.
+// IsOpen returns true for Anysize classes only.
+// Anysize dogs are a separate registration pool and cannot enter graded classes.
+// ABC classes DO have heights and grades and can conflict with graded classes of
+// the same height/grade, so they are not treated as open.
 func (f ClassFormat) IsOpen() bool {
-	return f == FormatAnysize || f == FormatABC
+	return f == FormatAnysize
 }
 
 type ClassType string
 
 const (
-	TypeAgility      ClassType = "Agility"
-	TypeJumping      ClassType = "Jumping"
-	TypeSteeplechase ClassType = "Steeplechase"
+	TypeAgility           ClassType = "Agility"
+	TypeJumping           ClassType = "Jumping"
+	TypeSteeplechase      ClassType = "Steeplechase"
+	TypePairsSteeplechase ClassType = "Pairs Steeplechase"
 )
 
 type Height string
@@ -45,6 +48,7 @@ const (
 
 type Class struct {
 	Number            int         `json:"number"`
+	NumberLabel       string      `json:"numberLabel,omitempty"` // set when class number has a letter suffix e.g. "57a"
 	Name              string      `json:"name"`
 	Format            ClassFormat `json:"format"` // G, C, Anysize, ABC
 	Type              ClassType   `json:"type"`
@@ -79,7 +83,8 @@ func (c *Class) GradeLabel() string {
 
 // ConflictsWith returns true if two classes could be entered by the same dog,
 // meaning they cannot run simultaneously without causing a clash.
-// Open-format classes (Anysize, ABC) never conflict with anything.
+// Only Anysize classes are excluded — they have a separate registration pool.
+// ABC classes have grades and heights like graded classes, so they can conflict.
 func (a *Class) ConflictsWith(b *Class) bool {
 	if a.IsOpen() || b.IsOpen() {
 		return false
@@ -318,6 +323,7 @@ type RingPlan struct {
 // DayPlan is one day's ring plan, parsed from a single XLSX sheet tab.
 type DayPlan struct {
 	Date       string   `json:"date"`       // sheet tab name, e.g. "Friday, 22 August 2025"
+	CellA1     string   `json:"cellA1,omitempty"` // raw value from cell A1, round-tripped unchanged
 	Rings      []*Ring  `json:"rings"`
 	Unassigned []*Class `json:"unassigned"` // classes not yet placed in any ring
 	Clashes    []Clash  `json:"clashes"`

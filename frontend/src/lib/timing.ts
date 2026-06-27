@@ -13,7 +13,6 @@ function toHHMM(mins: number): string {
 
 function isSameCourse(a: Class, b: Class): boolean {
   if (a.format === 'Anysize' || b.format === 'Anysize') return false
-  if (a.format === 'ABC' || b.format === 'ABC') return false
   if (a.type !== b.type) return false
   const ag = a.grades ?? [], bg = b.grades ?? []
   if (ag.length !== bg.length) return false
@@ -49,21 +48,26 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   const lunchActive = ring.lunchBreakEnabled ?? (lb > 0)
   if (!lunchActive || lb <= 0 || raw.length < 2) return { ...ring, slots: raw }
 
-  // Find the boundary (end of slot i) closest to 13:00, but only consider
-  // boundaries where the class ends between 11:00 and 15:00. If no boundary
-  // falls in that window, skip the lunch break entirely.
-  const LUNCH = 13 * 60
-  const WINDOW_MIN = 11 * 60
-  const WINDOW_MAX = 13 * 60
-  let breakAfter = -1
-  let bestDist = Infinity
-  for (let i = 0; i < raw.length - 1; i++) {
-    const endMins = toMins(raw[i].endTime)
-    if (endMins < WINDOW_MIN || endMins > WINDOW_MAX) continue
-    const dist = Math.abs(endMins - LUNCH)
-    if (dist < bestDist) { bestDist = dist; breakAfter = i }
+  let breakAfter: number
+
+  if (ring.lunchBreakPosition !== undefined && ring.lunchBreakPosition >= 0 && ring.lunchBreakPosition < raw.length - 1) {
+    // Manually positioned by drag — use directly
+    breakAfter = ring.lunchBreakPosition
+  } else {
+    // Auto-detect: boundary closest to 13:00, only within 11:00–13:00 window
+    const LUNCH = 13 * 60
+    const WINDOW_MIN = 11 * 60
+    const WINDOW_MAX = 13 * 60
+    breakAfter = -1
+    let bestDist = Infinity
+    for (let i = 0; i < raw.length - 1; i++) {
+      const endMins = toMins(raw[i].endTime)
+      if (endMins < WINDOW_MIN || endMins > WINDOW_MAX) continue
+      const dist = Math.abs(endMins - LUNCH)
+      if (dist < bestDist) { bestDist = dist; breakAfter = i }
+    }
+    if (breakAfter === -1) return { ...ring, slots: raw }
   }
-  if (breakAfter === -1) return { ...ring, slots: raw }
 
   // Shift all slots after the break by the full lunch duration, then pull back
   // by walkMins — handlers walk the course during lunch so the walk before the
@@ -90,7 +94,6 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
 
 function classesConflict(a: Class, b: Class): boolean {
   if (a.format === 'Anysize' || b.format === 'Anysize') return false
-  if (a.format === 'ABC' || b.format === 'ABC') return false
   if (a.height !== b.height) return false
   const ag = a.grades ?? [], bg = b.grades ?? []
   if (ag.length === 0 || bg.length === 0) return false

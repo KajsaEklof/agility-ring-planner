@@ -27,10 +27,10 @@
 9. ✅ Clash highlighting — real-time after every drop, warnings not hard blocks
 10. ✅ Unassigned holding area — passive drag-in/drag-out column, no auto-placement
 
-## Phase 3 — Features (in progress)
+## Phase 3 — Features ✅
 
-11. ⬜ Lunch break — configurable parameter (30 or 60 min) set at show setup; inserted at the class boundary closest to 13:00 per ring; recalculates on drag; not written to XLSX export
-12. ⬜ Add ring / edit judge — UI action to add a new empty ring or edit an existing ring's judge and start time
+11. ✅ Lunch break — configurable duration (min 30 min) set at show setup and adjustable in the settings drawer; inserted per ring at the class boundary closest to 13:00 (only if a boundary falls between 11:00–13:00, otherwise skipped); walk time for first class after lunch is waived; recalculates on drag; not written to XLSX export. Per-ring override: dismiss via × on the lunch break card (undo toast, 5 s) or toggle "Include lunch break" in the ring edit dialog.
+12. ✅ Add ring / edit judge — "Add ring" button appends a new empty ring and opens the edit dialog; pencil icon on each ring card opens the dialog to edit name, judge, start time, and lunch break toggle.
 
 ## Phase 4 — Future (not v2)
 
