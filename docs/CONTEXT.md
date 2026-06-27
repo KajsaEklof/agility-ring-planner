@@ -1,5 +1,57 @@
 # Ring Planner — Domain Glossary
 
+## Agility Plaza
+
+The external show management system used by show organisers. Produces the **XLSX ring plan file** that is imported into this app. Each class in the file carries an **Agility Plaza ID**.
+
+---
+
+## Agility Plaza ID
+
+A long numeric identifier (e.g. `2031371778`) that Agility Plaza prefixes to every class cell in the XLSX file. It is Agility Plaza's internal primary key for that class. Preserved on the `Class` record and included unchanged in the round-trip export; not displayed in the UI.
+
+---
+
+## Show Plan
+
+The XLSX file produced by Agility Plaza for a single show. Contains one **Overview Tab** and one or more **Day Plan** tabs (one per show day). The app imports a Show Plan, allows editing, and exports a modified Show Plan in the same format.
+
+---
+
+## Day Plan
+
+One day's ring plan within a Show Plan. Corresponds to a single sheet tab in the XLSX (named by date, e.g. "Friday, 22 August 2025"). Contains an **Unassigned Column** and one or more **Ring** columns. Each Day Plan is displayed as a separate tab in the UI.
+
+---
+
+## Overview Tab
+
+A sheet tab in the XLSX produced by Agility Plaza containing show-level metadata, including the **show identifier**. The app preserves this tab entirely unchanged in the round-trip export — it is never parsed beyond extracting the identifier.
+
+---
+
+## Unassigned Column
+
+The leftmost column in each Day Plan sheet, listing classes that have not yet been placed into any ring. In the UI, displayed as a passive holding area from which a show manager can drag classes into rings. The app does not auto-place unassigned classes.
+
+---
+
+## Heights Annotation
+
+A row in the XLSX of the form `Heights: 400,300,200`, appearing immediately before an Anysize class in a ring column. It lists the jump heights (in mm) offered in the following Anysize class. Preserved as-is in the round-trip export; not displayed as a class card in the UI.
+
+---
+
+## Lunch Break
+
+A configurable break (minimum 30 minutes) inserted once per ring, at the class boundary whose end time is closest to 13:00. The judge receives the full configured break duration. Shifts the start times of all subsequent classes forward.
+
+**Walk waiver:** handlers walk the next course during the lunch break, so the course walk time before the first class after lunch is not charged. If that class requires a course change (different grade range or type), the course-change time is still added after the break — only the walk portion is waived.
+
+Affects clash detection. Does **not** appear in the exported XLSX.
+
+---
+
 ## Show
 
 A dog agility competition event. Contains multiple **Rings** running concurrently throughout the day.
@@ -77,51 +129,63 @@ A new course must be built when the **grade range** or **class type** changes. A
 
 ## Course Walk
 
-A 10-minute period before every class during which handlers walk the course without their dogs. Applies to **every** class — including height changes on the same course. The walk before the **first class** of the day occurs before the show start time, so the first class begins exactly at the configured start time (no gap is added in the schedule).
+A 5-minute period (default, configurable) before every class during which handlers walk the course without their dogs. Applies to **every** class — including height changes on the same course. The walk before the **first class** of the day occurs before the show start time, so the first class begins exactly at the configured start time (no gap is added in the schedule).
 
 ---
 
 ## Course Change
 
-Occurs when consecutive classes in the same ring differ in **grade range** or **class type**. Requires 15 minutes to rebuild the course, **plus** the standard 10-minute course walk = **25 minutes total** between those two classes.
+Occurs when consecutive classes in the same ring differ in **grade range** or **class type**. Requires 10 minutes to rebuild the course (default, configurable), **plus** the standard 5-minute course walk = **15 minutes total** between those two classes.
 
-A height change on the same course (same grade range, same type) incurs only the 10-minute course walk — no course change time.
+A height change on the same course (same grade range, same type) incurs only the 5-minute course walk — no course change time.
 
 ---
 
 ## Run Time
 
-Each dog takes **60 seconds** in the ring. A class with *n* entries takes *n* minutes to run.
+Run time per dog is **type-specific** and configurable:
+
+| Class type | Default seconds per dog |
+|---|---|
+| Agility | **90 s** |
+| Jumping | 60 s |
+| Steeplechase | 60 s |
+
+A class with *n* entries takes `n × seconds_per_dog` to run.
 
 ---
 
 ## Schedule Duration (for a single class in a ring)
 
-`duration = preceding_gap + entries × 60s`
+`duration = preceding_gap + entries × seconds_per_dog`
 
-Where `preceding_gap` is:
-- **10 min** if the previous class in this ring was the same grade range **and** same type (height change only)
-- **25 min** if the previous class had a different grade range **or** different type (course change: 15 min rebuild + 10 min walk)
+Where `seconds_per_dog` depends on class type (see **Run Time** above), and `preceding_gap` is:
+- **5 min** if the previous class in this ring was the same grade range **and** same type (height change only — walk only)
+- **15 min** if the previous class had a different grade range **or** different type (course change: 10 min rebuild + 5 min walk)
 - **0 min** for the first class of the day — the course walk happens *before* the configured show start time, so the first class begins exactly at the start time
+- **0 min walk** for the first class after a lunch break — walk is waived (handlers walk during the break). Course-change time is still added if a new course is required.
 
 ---
 
 ## Ring Plan (output)
 
-The primary output of the scheduler. Displayed as an interactive editor in the UI and exportable as a print-ready document.
+The editable representation of a Day Plan in the UI, and the round-trip XLSX export delivered to the show manager.
 
 **Interactive editor requirements:**
 - Classes displayed as draggable cards in a per-ring column layout
 - Show managers can drag cards to reorder within a ring or move to a different ring
+- An **Unassigned** holding area shows classes not yet placed in any ring
 - Clock times **recalculate in real time** as cards are moved
+- **Lunch Break** gap is inserted automatically per ring and recalculates with moves
 - Clashes **highlighted in real time** — any class whose running interval overlaps a clashing class in another ring is visually flagged
-- Moves that create clashes are **allowed** (not blocked) — clashes are flagged as warnings, not hard errors. Some clashes are unavoidable in practice and the manager decides whether to accept them.
-- A "Generate PDF / Print" action produces the final document
+- Moves that create clashes are **allowed** (not blocked) — clashes are flagged as warnings, not hard errors
 
-**Printed document requirements:**
-- One column per ring
-- Each class shows: class number, name, grade range, height, type, entry count, estimated start time
-- Clash-free (the manager resolves all warnings before printing)
+**Export requirements:**
+- Exported as XLSX in the same format as the Agility Plaza import
+- `Runs` count per ring is auto-recalculated from the sum of entries at export time
+- **Overview Tab** is preserved unchanged
+- **Lunch Break** is not written to the exported file
+- **Heights Annotation** rows are preserved in their original position relative to Anysize classes
 
 ---
 

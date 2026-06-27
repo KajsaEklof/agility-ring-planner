@@ -1,85 +1,93 @@
 package main
 
 import (
+	"embed"
 	"encoding/json"
+	"io"
+	"io/fs"
 	"log"
 	"net/http"
 	"os"
-	"time"
 
 	"github.com/projects/agility-ring-planner/schedule"
 )
 
-type scheduleRequest struct {
-	CSV               string   `json:"csv"`
-	ShowName          string   `json:"showName"`
-	Date              string   `json:"date"`
-	StartTime         string   `json:"startTime"`         // "09:00"
-	NumRings          int      `json:"numRings"`          // 0 = auto
-	MinRings          int      `json:"minRings"`          // floor for auto-detection
-	MaxRings          int      `json:"maxRings"`          // cap for auto-detection
-	MaxChangesPerRing int      `json:"maxChangesPerRing"` // 0 = default 3
-	SecsPerDog        int      `json:"secsPerDog"`        // 0 = default 60
-	WalkMins          int      `json:"walkMins"`          // 0 = default 10
-	ChangeMins        int      `json:"changeMins"`        // 0 = default 15
-	Judges            []string `json:"judges"`
-}
+//go:embed frontend/dist
+var frontendDist embed.FS
 
-type scheduleResponse struct {
-	Success bool              `json:"success"`
-	Error   string            `json:"error,omitempty"`
-	Plan    *schedule.RingPlan `json:"plan,omitempty"`
-}
-
-func handleSchedule(w http.ResponseWriter, r *http.Request) {
+// handleImport accepts a multipart form upload of an Agility Plaza XLSX file
+// and returns a ShowPlan as JSON with computed timing and clash detection.
+func handleImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
 
-	var req scheduleRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, scheduleResponse{Success: false, Error: "invalid JSON: " + err.Error()})
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		writeJSON(w, errorResponse("parsing form: "+err.Error()))
 		return
 	}
 
-	classes, err := schedule.ParseCSV(req.CSV)
+	file, _, err := r.FormFile("file")
 	if err != nil {
-		writeJSON(w, scheduleResponse{Success: false, Error: "CSV error: " + err.Error()})
+		writeJSON(w, errorResponse("missing 'file' field: "+err.Error()))
 		return
 	}
-	if len(classes) == 0 {
-		writeJSON(w, scheduleResponse{Success: false, Error: "no classes found in CSV"})
+	defer file.Close()
+
+	data, err := io.ReadAll(file)
+	if err != nil {
+		writeJSON(w, errorResponse("reading file: "+err.Error()))
 		return
 	}
 
-	// Parse start time
-	startTime := time.Date(2000, 1, 1, 9, 0, 0, 0, time.UTC)
-	if req.StartTime != "" {
-		if t, err2 := time.Parse("15:04", req.StartTime); err2 == nil {
-			startTime = time.Date(2000, 1, 1, t.Hour(), t.Minute(), 0, 0, time.UTC)
-		}
+	timing := schedule.TimingConfig{
+		SecsPerDogAgility: formInt(r, "secsPerDogAgility"),
+		SecsPerDogOther:   formInt(r, "secsPerDogOther"),
+		WalkMins:          formInt(r, "walkMins"),
+		ChangeMins:        formInt(r, "changeMins"),
+		LunchBreakMins:    formInt(r, "lunchBreakMins"),
 	}
 
-	log.Printf("schedule request: show=%q date=%q classes=%d rings=%d", req.ShowName, req.Date, len(classes), req.NumRings)
+	plan, err := schedule.ParseXLSX(data, timing)
+	if err != nil {
+		writeJSON(w, errorResponse("parsing XLSX: "+err.Error()))
+		return
+	}
 
-	plan := schedule.Schedule(classes, schedule.ScheduleOptions{
-		ShowName:          req.ShowName,
-		Date:              req.Date,
-		StartTime:         startTime,
-		NumRings:          req.NumRings,
-		MinRings:          req.MinRings,
-		MaxRings:          req.MaxRings,
-		MaxChangesPerRing: req.MaxChangesPerRing,
-		Timing: schedule.TimingConfig{
-			SecsPerDog: req.SecsPerDog,
-			WalkMins:   req.WalkMins,
-			ChangeMins: req.ChangeMins,
-		},
-		Judges: req.Judges,
-	})
+	if name := r.FormValue("showName"); name != "" {
+		plan.ShowName = name
+	}
 
-	writeJSON(w, scheduleResponse{Success: true, Plan: plan})
+	log.Printf("import: identifier=%q showName=%q lunchBreakMins=%d days=%d",
+		plan.Identifier, plan.ShowName, timing.LunchBreakMins, len(plan.DayPlans))
+	writeJSON(w, map[string]any{"success": true, "plan": plan})
+}
+
+// handleExport accepts a ShowPlan JSON body and returns an Agility Plaza-format XLSX file.
+func handleExport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+
+	var plan schedule.ShowPlan
+	if err := json.NewDecoder(r.Body).Decode(&plan); err != nil {
+		writeJSON(w, errorResponse("invalid JSON: "+err.Error()))
+		return
+	}
+
+	xlsxData, err := schedule.ExportXLSX(&plan)
+	if err != nil {
+		writeJSON(w, errorResponse("exporting XLSX: "+err.Error()))
+		return
+	}
+
+	log.Printf("export: identifier=%q days=%d", plan.Identifier, len(plan.DayPlans))
+
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="ring-plan.xlsx"`)
+	w.Write(xlsxData)
 }
 
 func writeJSON(w http.ResponseWriter, v any) {
@@ -89,10 +97,37 @@ func writeJSON(w http.ResponseWriter, v any) {
 	}
 }
 
+func errorResponse(msg string) map[string]any {
+	return map[string]any{"success": false, "error": msg}
+}
+
+func formInt(r *http.Request, key string) int {
+	v := r.FormValue(key)
+	if v == "" {
+		return 0
+	}
+	n := 0
+	for _, c := range v {
+		if c < '0' || c > '9' {
+			return 0
+		}
+		n = n*10 + int(c-'0')
+	}
+	return n
+}
+
 func main() {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/api/schedule", handleSchedule)
-	mux.Handle("/", http.FileServer(http.Dir("web")))
+	mux.HandleFunc("/api/import", handleImport)
+	mux.HandleFunc("/api/export", handleExport)
+
+	// In development the Vite dev server proxies /api to this process.
+	// In production the built React app is embedded and served here.
+	dist, err := fs.Sub(frontendDist, "frontend/dist")
+	if err != nil {
+		log.Fatalf("embedding frontend: %v", err)
+	}
+	mux.Handle("/", http.FileServer(http.FS(dist)))
 
 	port := os.Getenv("PORT")
 	if port == "" {

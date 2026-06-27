@@ -1,6 +1,7 @@
 package schedule
 
 import (
+	"encoding/json"
 	"fmt"
 	"time"
 )
@@ -16,18 +17,21 @@ const (
 	FormatABC      ClassFormat = "ABC"
 )
 
-// IsOpen returns true for Anysize and ABC classes.
-// These have a completely separate entry pool and never conflict with G/C classes.
+// IsOpen returns true for Anysize classes only.
+// Anysize dogs are a separate registration pool and cannot enter graded classes.
+// ABC classes DO have heights and grades and can conflict with graded classes of
+// the same height/grade, so they are not treated as open.
 func (f ClassFormat) IsOpen() bool {
-	return f == FormatAnysize || f == FormatABC
+	return f == FormatAnysize
 }
 
 type ClassType string
 
 const (
-	TypeAgility      ClassType = "Agility"
-	TypeJumping      ClassType = "Jumping"
-	TypeSteeplechase ClassType = "Steeplechase"
+	TypeAgility           ClassType = "Agility"
+	TypeJumping           ClassType = "Jumping"
+	TypeSteeplechase      ClassType = "Steeplechase"
+	TypePairsSteeplechase ClassType = "Pairs Steeplechase"
 )
 
 type Height string
@@ -43,13 +47,16 @@ const (
 // ---- Class ----
 
 type Class struct {
-	Number  int         `json:"number"`
-	Name    string      `json:"name"`
-	Format  ClassFormat `json:"format"` // G, C, Anysize, ABC
-	Type    ClassType   `json:"type"`
-	Grades  []int       `json:"grades"` // empty for open classes
-	Height  Height      `json:"height"`
-	Entries int         `json:"entries"`
+	Number            int         `json:"number"`
+	NumberLabel       string      `json:"numberLabel,omitempty"` // set when class number has a letter suffix e.g. "57a"
+	Name              string      `json:"name"`
+	Format            ClassFormat `json:"format"` // G, C, Anysize, ABC
+	Type              ClassType   `json:"type"`
+	Grades            []int       `json:"grades"` // empty for open classes
+	Height            Height      `json:"height"`
+	Entries           int         `json:"entries"`
+	AgilityPlazaID    string      `json:"agilityPlazaId,omitempty"`
+	HeightsAnnotation string      `json:"heightsAnnotation,omitempty"` // e.g. "Heights: 400,300,200"
 }
 
 func (c *Class) IsOpen() bool { return c.Format.IsOpen() }
@@ -76,7 +83,8 @@ func (c *Class) GradeLabel() string {
 
 // ConflictsWith returns true if two classes could be entered by the same dog,
 // meaning they cannot run simultaneously without causing a clash.
-// Open-format classes (Anysize, ABC) never conflict with anything.
+// Only Anysize classes are excluded — they have a separate registration pool.
+// ABC classes have grades and heights like graded classes, so they can conflict.
 func (a *Class) ConflictsWith(b *Class) bool {
 	if a.IsOpen() || b.IsOpen() {
 		return false
@@ -129,21 +137,30 @@ func gradesEqual(a, b []int) bool {
 
 // TimingConfig holds configurable timing constants.
 type TimingConfig struct {
-	SecsPerDog int // seconds each dog takes in the ring (default 60)
-	WalkMins   int // course walk before every class (default 10)
-	ChangeMins int // additional time for a course change on top of walk (default 15)
+	SecsPerDogAgility int `json:"secsPerDogAgility"` // seconds per dog for Agility classes (default 90)
+	SecsPerDogOther   int `json:"secsPerDogOther"`   // seconds per dog for Jumping/Steeplechase (default 60)
+	WalkMins          int `json:"walkMins"`           // course walk before every class (default 10)
+	ChangeMins        int `json:"changeMins"`         // additional time for a course change on top of walk (default 15)
+	LunchBreakMins    int `json:"lunchBreakMins"`     // 0 = no lunch break; inserted at boundary closest to 13:00 per ring
 }
 
 func DefaultTiming() TimingConfig {
-	return TimingConfig{SecsPerDog: 60, WalkMins: 10, ChangeMins: 15}
+	return TimingConfig{SecsPerDogAgility: 90, SecsPerDogOther: 60, WalkMins: 5, ChangeMins: 10, LunchBreakMins: 0}
 }
 
-func (tc TimingConfig) secsPerDog() int {
-	if tc.SecsPerDog <= 0 {
+func (tc TimingConfig) secsPerDogForType(t ClassType) int {
+	if t == TypeAgility {
+		if tc.SecsPerDogAgility <= 0 {
+			return 90
+		}
+		return tc.SecsPerDogAgility
+	}
+	if tc.SecsPerDogOther <= 0 {
 		return 60
 	}
-	return tc.SecsPerDog
+	return tc.SecsPerDogOther
 }
+
 func (tc TimingConfig) walkMins() int {
 	if tc.WalkMins <= 0 {
 		return 10
@@ -170,9 +187,9 @@ func (tc TimingConfig) GapMins(prev, next *Class) int {
 	return walk + tc.changeMins() // course change
 }
 
-// RunDuration returns how long a class takes to run.
-func (tc TimingConfig) RunDuration(entries int) time.Duration {
-	return time.Duration(entries*tc.secsPerDog()) * time.Second
+// RunDuration returns how long a class takes to run, using type-specific seconds-per-dog.
+func (tc TimingConfig) RunDuration(entries int, classType ClassType) time.Duration {
+	return time.Duration(entries*tc.secsPerDogForType(classType)) * time.Second
 }
 
 // timeOverlap returns true if [as,ae) and [bs,be) overlap.
@@ -184,22 +201,69 @@ func timeOverlap(as, ae, bs, be time.Time) bool {
 
 // ClassSlot is a class placed in a ring with computed clock times.
 type ClassSlot struct {
-	Class     *Class    `json:"class"`
-	StartTime time.Time `json:"startTime"`
-	EndTime   time.Time `json:"endTime"`
-	GapMins   int       `json:"gapMins"`
+	Class           *Class    `json:"class"`
+	StartTime       time.Time `json:"startTime"`
+	EndTime         time.Time `json:"endTime"`
+	GapMins         int       `json:"gapMins"`
+	LunchBreakAfter bool      `json:"lunchBreakAfter,omitempty"` // lunch break follows this slot
 }
 
 func (s *ClassSlot) StartStr() string { return s.StartTime.Format("15:04") }
 func (s *ClassSlot) EndStr() string   { return s.EndTime.Format("15:04") }
 
+// MarshalJSON serialises times as "HH:MM" strings so the JS client can read them directly.
+func (s *ClassSlot) MarshalJSON() ([]byte, error) {
+	type wire struct {
+		Class           *Class `json:"class"`
+		StartTime       string `json:"startTime"`
+		EndTime         string `json:"endTime"`
+		GapMins         int    `json:"gapMins"`
+		LunchBreakAfter bool   `json:"lunchBreakAfter,omitempty"`
+	}
+	return json.Marshal(wire{
+		Class:           s.Class,
+		StartTime:       s.StartTime.Format("15:04"),
+		EndTime:         s.EndTime.Format("15:04"),
+		GapMins:         s.GapMins,
+		LunchBreakAfter: s.LunchBreakAfter,
+	})
+}
+
+// UnmarshalJSON accepts "HH:MM" strings back from the client (e.g. on export).
+func (s *ClassSlot) UnmarshalJSON(data []byte) error {
+	type wire struct {
+		Class           *Class `json:"class"`
+		StartTime       string `json:"startTime"`
+		EndTime         string `json:"endTime"`
+		GapMins         int    `json:"gapMins"`
+		LunchBreakAfter bool   `json:"lunchBreakAfter,omitempty"`
+	}
+	var w wire
+	if err := json.Unmarshal(data, &w); err != nil {
+		return err
+	}
+	s.Class = w.Class
+	s.GapMins = w.GapMins
+	s.LunchBreakAfter = w.LunchBreakAfter
+	base := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if t, err := time.Parse("15:04", w.StartTime); err == nil {
+		s.StartTime = base.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
+	}
+	if t, err := time.Parse("15:04", w.EndTime); err == nil {
+		s.EndTime = base.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
+	}
+	return nil
+}
+
 // ---- Ring ----
 
 type Ring struct {
-	Number int          `json:"number"`
-	Name   string       `json:"name"`
-	Judge  string       `json:"judge"`
-	Slots  []*ClassSlot `json:"slots"`
+	Number       int          `json:"number"`
+	Name         string       `json:"name"`
+	Judge        string       `json:"judge"`
+	StartTimeStr string       `json:"startTime,omitempty"` // raw "08:30" from import
+	Note         string       `json:"note,omitempty"`
+	Slots        []*ClassSlot `json:"slots"` // always a non-nil slice so JSON serialises as [] not null
 }
 
 func (r *Ring) LastClass() *Class {
@@ -252,6 +316,27 @@ type RingPlan struct {
 	Clashes  []Clash  `json:"clashes"`
 	Stats    Stats    `json:"stats"`
 	Timing   TimingConfig `json:"timing"`
+}
+
+// ---- DayPlan + ShowPlan (v2 import/export model) ----
+
+// DayPlan is one day's ring plan, parsed from a single XLSX sheet tab.
+type DayPlan struct {
+	Date       string   `json:"date"`       // sheet tab name, e.g. "Friday, 22 August 2025"
+	CellA1     string   `json:"cellA1,omitempty"` // raw value from cell A1, round-tripped unchanged
+	Rings      []*Ring  `json:"rings"`
+	Unassigned []*Class `json:"unassigned"` // classes not yet placed in any ring
+	Clashes    []Clash  `json:"clashes"`
+}
+
+// ShowPlan is the top-level structure for a full show, parsed from an Agility Plaza XLSX file.
+// OverviewCells preserves the raw Overview tab content for round-trip export.
+type ShowPlan struct {
+	Identifier    string       `json:"identifier"`    // Agility Plaza show ID
+	ShowName      string       `json:"showName"`      // user-supplied display name
+	DayPlans      []*DayPlan   `json:"dayPlans"`
+	Timing        TimingConfig `json:"timing"`
+	OverviewCells [][]string   `json:"overviewCells"` // raw Overview tab, preserved unchanged on export
 }
 
 // ---- ScheduleOptions ----
