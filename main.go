@@ -8,12 +8,16 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/projects/agility-ring-planner/schedule"
 )
 
 //go:embed frontend/dist
-var frontendDist embed.FS
+var appDist embed.FS
+
+//go:embed landing
+var landingDist embed.FS
 
 // handleImport accepts a multipart form upload of an Agility Plaza XLSX file
 // and returns a ShowPlan as JSON with computed timing and clash detection.
@@ -116,18 +120,56 @@ func formInt(r *http.Request, key string) int {
 	return n
 }
 
+// spaHandler serves a React SPA from an embedded FS.
+// Requests for files that exist (JS/CSS assets) are served directly.
+// Everything else falls back to index.html so the client-side router handles the path.
+func spaHandler(fsys fs.FS) http.Handler {
+	fileServer := http.FileServer(http.FS(fsys))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = "index.html"
+		}
+		if _, err := fs.Stat(fsys, name); err != nil {
+			r.URL.Path = "/"
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
+
 func main() {
 	mux := http.NewServeMux()
+
+	// API endpoints
 	mux.HandleFunc("/api/import", handleImport)
 	mux.HandleFunc("/api/export", handleExport)
 
-	// In development the Vite dev server proxies /api to this process.
-	// In production the built React app is embedded and served here.
-	dist, err := fs.Sub(frontendDist, "frontend/dist")
+	// React SPA at /app and /app/...
+	// Vite builds with base="/app/" so all asset references are /app/assets/...
+	// Client-side routes (/app, /app/plan) fall back to index.html.
+	app, err := fs.Sub(appDist, "frontend/dist")
 	if err != nil {
-		log.Fatalf("embedding frontend: %v", err)
+		log.Fatalf("embedding app: %v", err)
 	}
-	mux.Handle("/", http.FileServer(http.FS(dist)))
+	appH := spaHandler(app)
+	mux.HandleFunc("/app", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/"
+		appH.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/app/", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/app")
+		if r.URL.Path == "" {
+			r.URL.Path = "/"
+		}
+		appH.ServeHTTP(w, r)
+	})
+
+	// Landing / marketing site at /
+	landing, err := fs.Sub(landingDist, "landing")
+	if err != nil {
+		log.Fatalf("embedding landing: %v", err)
+	}
+	mux.Handle("/", http.FileServer(http.FS(landing)))
 
 	port := os.Getenv("PORT")
 	if port == "" {

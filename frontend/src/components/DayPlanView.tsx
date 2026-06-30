@@ -119,7 +119,7 @@ function moveItem(
   fromId: ContainerId,
   toId: ContainerId,
   overId: number | string,
-  timing: TimingConfig,
+  // timing: TimingConfig,
 ): DayPlan {
   const overStr = String(overId)
   const overIsLunch = isLunchId(overStr)
@@ -203,7 +203,7 @@ function reorderInContainer(
   day: DayPlan,
   activeNum: number,
   overNum: number,
-  containerId: ContainerId,
+  // containerId: ContainerId,
 ): DayPlan {
   if (activeNum === overNum) return day
   const ua = day.unassigned ?? []
@@ -268,7 +268,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
 
     if (fromId !== toId) {
       // Cross-ring class move
-      setCurrentDay(prev => moveItem(prev, Number(active.id), fromId, toId, over.id, timing))
+      setCurrentDay(prev => moveItem(prev, Number(active.id), fromId, toId, over.id))
     } else if (fromId.startsWith('ring-')) {
       // Within-ring reorder — handles both class↔class and class↔lunch
       setCurrentDay(prev => reorderRing(prev, activeStr, String(over.id), fromId, timing))
@@ -276,7 +276,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       // Within-unassigned reorder
       const overNum = Number(over.id)
       if (!isNaN(overNum)) {
-        setCurrentDay(prev => reorderInContainer(prev, Number(active.id), overNum, fromId))
+        setCurrentDay(prev => reorderInContainer(prev, Number(active.id), overNum))
       }
     }
   }
