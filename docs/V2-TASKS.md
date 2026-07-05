@@ -32,12 +32,44 @@
 11. ✅ Lunch break — configurable duration (min 30 min) set at show setup and adjustable in the settings drawer; inserted per ring at the class boundary closest to 13:00 (only if a boundary falls between 11:00–13:00, otherwise skipped); walk time for first class after lunch is waived; recalculates on drag; not written to XLSX export. Per-ring override: dismiss via × on the lunch break card (undo toast, 5 s) or toggle "Include lunch break" in the ring edit dialog.
 12. ✅ Add ring / edit judge — "Add ring" button appends a new empty ring and opens the edit dialog; pencil icon on each ring card opens the dialog to edit name, judge, start time, and lunch break toggle.
 
-## Phase 4 — Future (not v2)
+## Phase 4 — Auth + Saved Plans ✅
 
-- Go middleware scaffolding for auth (structure `/app/*` routes for future gating)
-- Supabase integration (user accounts, saved show plans, show history)
+### 4a — Supabase client + auth context (frontend)
+
+13. ✅ Install `@supabase/supabase-js`; `src/lib/supabase.ts` initialises the client from `VITE_SUPABASE_URL` + `VITE_SUPABASE_ANON_KEY`
+14. ✅ `AuthProvider` (`src/lib/AuthContext.tsx`) — React context wrapping the app; exposes `session`, `user`, `signIn`, `signUp`, `signOut`; subscribes to `onAuthStateChange`
+15. ✅ Auth page (`/login`) — sign-in / sign-up tabs with email + password; redirects to `/` on success
+
+### 4b — Protected routes (frontend)
+
+16. ✅ `ProtectedRoute` reads from `AuthProvider`; unauthenticated users are redirected to `/login`; gates `/`, `/plan`, and `/plans`
+
+### 4c — Go middleware (backend)
+
+17. ✅ `auth.go` — JWT validation middleware reads `Authorization: Bearer <token>`, verifies against `SUPABASE_JWT_SECRET`, injects user ID + raw token into request context
+18. ✅ Middleware applied to the `/api/plans` route group; `/api/import` and `/api/export` remain public
+
+### 4d — Plan persistence endpoints (backend)
+
+19. ✅ `POST /api/plans` — save a `ShowPlan` to `show_plans` via Supabase PostgREST (forwarding the user's JWT so RLS applies); returns the new plan `id`
+20. ✅ `GET /api/plans` — list plans visible to the authenticated user (RLS-scoped)
+21. ✅ `GET /api/plans/{id}` — load a single plan
+22. ✅ `PATCH /api/plans/{id}` — update an existing saved plan (added beyond original spec so "Save" works on a plan already saved)
+23. ✅ `DELETE /api/plans/{id}` — delete a plan (owner only; RLS enforces this)
+
+### 4e — Save / load UI (frontend)
+
+24. ✅ TanStack Query installed; `QueryClientProvider` wraps the app in `main.tsx`
+25. ✅ "Save plan" button in the `PlanPage` toolbar — `POST` on first save, `PATCH` thereafter; success/error toast
+26. ✅ Plan library page (`/plans`) — lists saved plans via `GET /api/plans`; open and delete actions (rename deferred — not yet implemented)
+27. ✅ Opening a plan from the library replaces the in-memory `ShowPlan` and navigates to `/plan`
+
+**Note:** plan data flows through Go → Supabase PostgREST (using the user's JWT) rather than a direct Postgres connection, so the existing RLS policies are the actual access-control layer — Go does not duplicate ownership checks.
+
+## Phase 5 — Future
+
+- Plan sharing UI (invite by email → `plan_shares` table)
 - Stripe subscription gating
-- TanStack Query for data fetching once Supabase is in place
 
 ---
 

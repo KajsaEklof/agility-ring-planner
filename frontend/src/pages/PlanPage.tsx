@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Settings } from 'lucide-react'
+import { Settings, Save } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { authFetch } from '@/lib/api'
+import { useAuth } from '@/lib/AuthContext'
 import type { ShowPlan, DayPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import DayPlanView from '../components/DayPlanView'
@@ -14,11 +16,15 @@ import SettingsDrawer from '../components/SettingsDrawer'
 interface Props {
   plan: ShowPlan
   onPlanChange: (plan: ShowPlan) => void
+  savedPlanId: string | null
+  onSaved: (id: string) => void
 }
 
-export default function PlanPage({ plan, onPlanChange }: Props) {
+export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: Props) {
   const navigate = useNavigate()
+  const { requireAccount } = useAuth()
   const [exporting, setExporting] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   const updateDay = (index: number, day: DayPlan) => {
@@ -37,10 +43,10 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
 
   const totalClashes = plan.dayPlans.reduce((n, d) => n + (d.clashes?.length ?? 0), 0)
 
-  const exportPlan = async () => {
+  const doExport = async () => {
     setExporting(true)
     try {
-      const res = await fetch('/api/export', {
+      const res = await authFetch('/api/export', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(plan),
@@ -57,9 +63,47 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Export failed')
     } finally {
-      setTimeout(() => setExporting(false), 500) // keep button disabled for a short while to avoid double-clicks
+      setTimeout(() => setExporting(false), 500) // keep button disabled briefly to prevent double-clicks
     }
   }
+
+  const doSave = async () => {
+    setSaving(true)
+    try {
+      const body = JSON.stringify({
+        showName: plan.showName || 'Untitled plan',
+        agilityPlazaId: plan.identifier,
+        plan,
+      })
+
+      const res = savedPlanId
+        ? await authFetch(`/api/plans/${savedPlanId}`, {
+            method: 'PATCH',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+          })
+        : await authFetch('/api/plans', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body,
+          })
+
+      const json = await res.json()
+      if (!json.success) throw new Error(json.error)
+      if (!savedPlanId) onSaved(json.id)
+      toast.success('Plan saved')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Save failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Both save and export require a real (non-anonymous) account.
+  // requireAccount opens the upgrade modal for anonymous users and fires the
+  // action automatically once the identity is linked.
+  const exportPlan = () => requireAccount(doExport)
+  const savePlan = () => requireAccount(doSave)
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -91,8 +135,15 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
               <Settings size={14} />
               Show settings
             </Button>
+            <Button variant="outline" size="sm" onClick={() => navigate('/plans')}>
+              My plans
+            </Button>
             <Button variant="outline" size="sm" onClick={() => navigate('/')}>
               Import new
+            </Button>
+            <Button variant="outline" size="sm" onClick={savePlan} disabled={saving} className="gap-1.5 min-w-[90px]">
+              <Save size={14} />
+              {saving ? 'Saving…' : savedPlanId ? 'Save' : 'Save plan'}
             </Button>
             <Button size="sm" onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
               {exporting ? 'Exporting…' : 'Export XLSX'}

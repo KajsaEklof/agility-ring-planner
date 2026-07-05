@@ -101,8 +101,20 @@ func writeJSON(w http.ResponseWriter, v any) {
 	}
 }
 
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("writeJSONStatus: %v", err)
+	}
+}
+
 func errorResponse(msg string) map[string]any {
 	return map[string]any{"success": false, "error": msg}
+}
+
+func upgradeRequired(msg string) map[string]any {
+	return map[string]any{"success": false, "code": "upgrade_required", "error": msg}
 }
 
 func formInt(r *http.Request, key string) int {
@@ -138,11 +150,23 @@ func spaHandler(fsys fs.FS) http.Handler {
 }
 
 func main() {
+	if err := initAuth(); err != nil {
+		log.Fatalf("auth init: %v", err)
+	}
+
 	mux := http.NewServeMux()
 
-	// API endpoints
+	// API endpoints — import is fully public (no user data stored)
 	mux.HandleFunc("/api/import", handleImport)
-	mux.HandleFunc("/api/export", handleExport)
+	// export requires a real (non-anonymous) account
+	mux.Handle("POST /api/export", requireAuth(blockAnonymous("create an account to export your show plan")(http.HandlerFunc(handleExport))))
+
+	// Plan persistence (auth-protected, proxies to Supabase PostgREST)
+	mux.Handle("GET /api/plans", requireAuth(http.HandlerFunc(handleListPlans)))
+	mux.Handle("POST /api/plans", requireAuth(blockAnonymous("create an account to create a plan")(http.HandlerFunc(handleCreatePlan))))
+	mux.Handle("GET /api/plans/{id}", requireAuth(http.HandlerFunc(handleGetPlan)))
+	mux.Handle("PATCH /api/plans/{id}", requireAuth(http.HandlerFunc(handleUpdatePlan)))
+	mux.Handle("DELETE /api/plans/{id}", requireAuth(http.HandlerFunc(handleDeletePlan)))
 
 	// React SPA at /app and /app/...
 	// Vite builds with base="/app/" so all asset references are /app/assets/...
