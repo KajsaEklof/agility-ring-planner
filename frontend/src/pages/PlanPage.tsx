@@ -1,7 +1,6 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Settings, Save } from 'lucide-react'
+import { Download, Settings, Save } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -21,7 +20,6 @@ interface Props {
 }
 
 export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: Props) {
-  const navigate = useNavigate()
   const { requireAccount } = useAuth()
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -112,7 +110,7 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
         <div className="max-w-screen-2xl mx-auto px-6 py-3 flex items-center gap-4">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">
-              {plan.showName || 'Ring Planner'}
+              {plan.showName}
             </h1>
             {plan.identifier && (
               <p className="text-xs text-muted-foreground">Agility Plaza Show ID: {plan.identifier}</p>
@@ -128,25 +126,19 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
             <Separator orientation="vertical" className="h-6" />
             <Button
               variant="ghost"
-              size="sm"
               onClick={() => setSettingsOpen(true)}
               className="gap-1.5"
             >
               <Settings size={14} />
               Show settings
             </Button>
-            <Button variant="outline" size="sm" onClick={() => navigate('/plans')}>
-              My plans
-            </Button>
-            <Button variant="outline" size="sm" onClick={() => navigate('/')}>
-              Import new
-            </Button>
-            <Button variant="outline" size="sm" onClick={savePlan} disabled={saving} className="gap-1.5 min-w-[90px]">
+<Button variant="ghost" onClick={savePlan} disabled={saving} className="gap-1.5 min-w-[90px]">
               <Save size={14} />
               {saving ? 'Saving…' : savedPlanId ? 'Save' : 'Save plan'}
             </Button>
-            <Button size="sm" onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
-              {exporting ? 'Exporting…' : 'Export XLSX'}
+            <Button  onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
+              <Download size={14} />
+              {exporting ? 'Exporting…' : 'Export'}
             </Button>
           </div>
         </div>

@@ -22,7 +22,7 @@ interface Props {
 export default function PlansPage({ onPlanLoaded }: Props) {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const { user, signOut, requireAccount } = useAuth()
+  const { user, requireAccount } = useAuth()
   const isAnon = user?.is_anonymous ?? true
 
   const { data: plans = [], isLoading, error } = useQuery<PlanMeta[]>({
@@ -61,17 +61,9 @@ export default function PlansPage({ onPlanLoaded }: Props) {
 
   return (
     <div className="max-w-2xl mx-auto p-8 flex flex-col gap-6">
-      <div className="flex items-center justify-between">
+      {/* <div className="flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Saved plans</h1>
-        <div className="flex gap-2">
-          <Button variant="outline" onClick={() => navigate('/')}>Import new</Button>
-          {!isAnon && (
-            <Button variant="ghost" size="icon" onClick={() => signOut()} title="Sign out">
-              <LogOut className="h-4 w-4" />
-            </Button>
-          )}
-        </div>
-      </div>
+      </div> */}
 
       {/* Upsell card for anonymous users */}
       {isAnon && (
@@ -80,14 +72,13 @@ export default function PlansPage({ onPlanLoaded }: Props) {
             <div className="flex items-start gap-3">
               <Sparkles className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
               <div>
-                <CardTitle className="text-sm font-medium">Save multiple show plans</CardTitle>
-                <CardDescription className="text-sm mt-0.5">
-                  Create a free account to keep all your shows in one place and unlock exports.
+                <CardTitle className="font-medium">Save multiple ring plans</CardTitle>
+                <CardDescription className="mt-0.5">
+                  Create an account to keep all your shows in one place and unlock exports.
                 </CardDescription>
               </div>
             </div>
             <Button
-              size="sm"
               onClick={() => requireAccount(() => queryClient.invalidateQueries({ queryKey: ['plans'] }))}
               className="shrink-0"
             >
@@ -100,7 +91,7 @@ export default function PlansPage({ onPlanLoaded }: Props) {
       {isLoading && <p className="text-muted-foreground">Loading plans…</p>}
       {error && <p className="text-destructive">Failed to load plans.</p>}
 
-      {!isLoading && !error && plans.length === 0 && (
+      {!isLoading && !error && plans.length === 0 && !isAnon && (
         <p className="text-muted-foreground">No saved plans yet. Import a show file to get started.</p>
       )}
 

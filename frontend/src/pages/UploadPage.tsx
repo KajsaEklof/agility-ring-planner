@@ -77,10 +77,6 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   return (
     <div className="min-h-screen bg-background flex items-center justify-center p-6">
       <div className="w-full max-w-lg space-y-4">
-        <div className="text-center space-y-1">
-          <h1 className="text-2xl font-semibold tracking-tight">Ring Planner</h1>
-          <p className="text-sm text-muted-foreground italic">Smarter ring plans, fewer clashes</p>
-        </div>
 
         <Card>
           <CardHeader>

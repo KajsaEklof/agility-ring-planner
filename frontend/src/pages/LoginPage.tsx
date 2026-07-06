@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { toast } from 'sonner'
 import { useAuth } from '@/lib/AuthContext'
 import { Button } from '@/components/ui/button'
@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 
 export default function LoginPage() {
   const navigate = useNavigate()
+  const [searchParams] = useSearchParams()
   const { signIn, signUp } = useAuth()
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -69,7 +70,7 @@ export default function LoginPage() {
           <CardDescription>Sign in to save and manage your show plans</CardDescription>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="signin">
+          <Tabs defaultValue={searchParams.get('tab') === 'signup' ? 'signup' : 'signin'}>
             <TabsList className="w-full mb-4">
               <TabsTrigger value="signin" className="flex-1">Sign in</TabsTrigger>
               <TabsTrigger value="signup" className="flex-1">Create account</TabsTrigger>

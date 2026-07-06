@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { Toaster } from 'sonner'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { AuthProvider } from '@/lib/AuthContext'
+import NavBar from '@/components/NavBar'
 import './index.css'
 import App from './App.tsx'
 
@@ -16,7 +17,12 @@ createRoot(document.getElementById('root')!).render(
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <TooltipProvider>
-            <App />
+            <div className="flex flex-col h-screen overflow-hidden">
+              <NavBar />
+              <main className="flex-1 overflow-y-auto">
+                <App />
+              </main>
+            </div>
             <Toaster position="bottom-right" richColors />
           </TooltipProvider>
         </AuthProvider>

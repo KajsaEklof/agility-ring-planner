@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from 'react'
 import type { Session, User } from '@supabase/supabase-js'
+import { useNavigate } from 'react-router-dom'
+import { toast } from 'sonner'
 import { supabase } from './supabase'
 import UpgradeModal from '@/components/UpgradeModal'
 
@@ -26,6 +28,7 @@ type AuthContextType = {
 const AuthContext = createContext<AuthContextType | null>(null)
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const navigate = useNavigate()
   const [session, setSession] = useState<Session | null>(null)
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
@@ -65,6 +68,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     } = supabase.auth.onAuthStateChange((event, session) => {
       setSession(session)
       setUser(session?.user ?? null)
+
+      // Email confirmation redirect: Supabase fires SIGNED_IN and appends auth
+      // tokens to the URL. Explicit password sign-ins don't touch the URL, so
+      // this check avoids showing the toast on normal sign-ins from LoginPage.
+      if (event === 'SIGNED_IN' && session?.user && !session.user.is_anonymous) {
+        const isAuthRedirect =
+          window.location.hash.includes('access_token') ||
+          new URLSearchParams(window.location.search).has('code')
+        if (isAuthRedirect) {
+          toast.success('Email confirmed! You are now signed in.')
+          navigate('/')
+        }
+      }
 
       // When an anonymous identity is upgraded to a permanent account, fire
       // any pending action that was waiting behind the upgrade modal.
