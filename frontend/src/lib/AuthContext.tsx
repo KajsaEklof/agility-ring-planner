@@ -12,11 +12,16 @@ import { toast } from 'sonner'
 import { supabase } from './supabase'
 import UpgradeModal from '@/components/UpgradeModal'
 import LoginModal from '@/components/LoginModal'
+import ProGateModal from '@/components/ProGateModal'
 
 type AuthContextType = {
   session: Session | null
   user: User | null
   loading: boolean
+  // Entitlement from app_metadata.plan: 'beta' | 'pro' | null (free tier).
+  // Server-written only; lands in the session on token refresh (ADR 0004).
+  plan: string | null
+  isPro: boolean
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
   signUp: (email: string, password: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
@@ -25,6 +30,9 @@ type AuthContextType = {
   // the user already has a permanent account.
   requireAccount: (onSuccess: () => void) => void
   showLogin: () => void
+  // Opens the pro-gate dialog, typically with the upgrade_required error
+  // message returned by the API.
+  showProGate: (message?: string) => void
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
@@ -36,7 +44,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true)
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
   const [loginModalOpen, setLoginModalOpen] = useState(false)
+  const [proGateMessage, setProGateMessage] = useState<string | null>(null)
+  const [proGateOpen, setProGateOpen] = useState(false)
   const pendingCallback = useRef<(() => void) | null>(null)
+
+  const plan = (user?.app_metadata?.plan as string | undefined) ?? null
+  const isPro = plan === 'beta' || plan === 'pro'
 
   useEffect(() => {
     let cancelled = false
@@ -143,9 +156,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const showLogin = () => setLoginModalOpen(true)
 
+  const showProGate = (message?: string) => {
+    setProGateMessage(message ?? null)
+    setProGateOpen(true)
+  }
+
   return (
     <AuthContext.Provider
-      value={{ session, user, loading, signIn, signUp, signOut, requireAccount, showLogin }}
+      value={{ session, user, loading, plan, isPro, signIn, signUp, signOut, requireAccount, showLogin, showProGate }}
     >
       {children}
       <UpgradeModal
@@ -157,6 +175,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         open={loginModalOpen}
         onClose={() => setLoginModalOpen(false)}
         onShowSignUp={() => { setLoginModalOpen(false); setUpgradeModalOpen(true) }}
+      />
+      <ProGateModal
+        open={proGateOpen}
+        onClose={() => setProGateOpen(false)}
+        message={proGateMessage}
       />
     </AuthContext.Provider>
   )

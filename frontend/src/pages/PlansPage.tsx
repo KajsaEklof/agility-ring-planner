@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Trash2, FolderOpen, LogOut, Sparkles } from 'lucide-react'
+import { Trash2, FolderOpen, Sparkles } from 'lucide-react'
 import { authFetch } from '@/lib/api'
 import { useAuth } from '@/lib/AuthContext'
 import { Button } from '@/components/ui/button'

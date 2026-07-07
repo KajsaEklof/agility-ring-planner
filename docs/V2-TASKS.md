@@ -66,10 +66,43 @@
 
 **Note:** plan data flows through Go → Supabase PostgREST (using the user's JWT) rather than a direct Postgres connection, so the existing RLS policies are the actual access-control layer — Go does not duplicate ownership checks.
 
-## Phase 5 — Future
+## Phase 5 — Beta access + plan gating (ADR 0004)
 
-- Plan sharing UI (invite by email → `plan_shares` table)
-- Stripe subscription gating
+Free tier: unlimited import + clash validation, **one** concurrent saved plan, export of that plan only. Pro/beta: unlimited plans + sharing. Entitlement lives in Supabase `app_metadata.plan` (`beta` / `pro`; absent = free), granted manually during the beta, written by Paddle webhooks later.
+
+### 5a — Export by plan ID (load-bearing refactor — do first)
+
+28. ✅ Replace stateless `POST /api/export` with `POST /api/plans/{id}/export` — reads `plan_data` from `show_plans` via PostgREST (RLS-scoped) and exports that; stateless `handleExport` removed
+29. ✅ `PlanPage.tsx` — Export button saves first via shared `persistPlan` (POST/PATCH), then calls the new endpoint; anonymous funnel unchanged (`blockAnonymous` still stops export)
+
+### 5b — Go enforcement
+
+30. ✅ Extend `supabaseClaims` in `auth.go` with `app_metadata.plan`; `userPlan` / `hasProPlan` helpers plus `requireProPlan(reason)` middleware alongside `blockAnonymous`, returning the structured `upgrade_required` error
+31. ✅ Saved-plan count check in `handleCreatePlan` — free user with ≥ 1 existing plan → `upgrade_required` (`checkFreeQuota` in `plans.go`; counts owned plans only, shared-with plans don't consume quota)
+32. ✅ Over-quota rule on gated handlers: free users over quota can GET and DELETE always; PATCH / export blocked until ≤ 1 plan (limit 2 in `checkFreeQuota`)
+33. Apply `requireProPlan` to the share endpoints (middleware ready; blocked on share endpoints being built — see Future)
+
+### 5c — Database enforcement (closes the direct-PostgREST bypass)
+
+34. ✅ Migration `20260707100000_plan_gating.sql`: `BEFORE INSERT` trigger on `show_plans` — reject when `auth.jwt() -> 'app_metadata' ->> 'plan'` is not `beta`/`pro` and the user already owns a row; admin/service-role requests exempt
+35. ✅ Same migration: `BEFORE INSERT` trigger on `plan_shares` — reject when the claim is not `beta`/`pro`
+
+### 5d — Frontend gate UX
+
+36. ✅ Read `session.user.app_metadata.plan` in `AuthContext`; exposes `plan` and `isPro` plus a `showProGate(message?)` helper
+37. ✅ Gate dialog (`ProGateModal.tsx`) on `upgrade_required` responses — "Pro launches soon, free while in beta" copy with "Join the beta" CTA (becomes "Upgrade" at Paddle launch); wired into save/export in `PlanPage.tsx`
+38. ✅ BETA badge in the nav for beta users
+
+### 5e — Beta operations (no code)
+
+39. ✅ SQL snippet ready for granting access: `update auth.users set raw_app_meta_data = raw_app_meta_data || '{"plan":"beta"}' where email = '…'` — tester must sign out/in afterwards for the claim to land
+40. Decide the "message me" contact channel before the Facebook group post — `ProGateModal.tsx` currently uses a `mailto:` placeholder (see `BETA_CONTACT_URL` TODO)
+
+## Phase 6 — Future
+
+- Persist the current plan across page reloads — `PlanProvider` (`src/lib/PlanContext.tsx`) holds the in-progress plan in React state only, so a full refresh loses unsaved work; persist `plan` + `savedPlanId` to `sessionStorage` inside the provider (navigation within the app is already safe — the "Current Plan" nav link covers that)
+- Plan sharing UI (invite by email → `plan_shares` table; pro-gated per ADR 0004)
+- Paddle subscription gating — webhook writes the same `app_metadata.plan` claim; gate dialog CTA switches to checkout; founder offer for beta users
 
 ---
 
@@ -83,3 +116,4 @@
 - **Client-side timing** — timing recalculation and clash detection run in TypeScript (`src/lib/timing.ts`) after every drag so the UI feels instant. Go calculates times on initial import; the client takes over from there.
 - **Stack: React + Vite + shadcn/ui (Base UI) frontend, Go pure API backend** — Go `embed` bundles the Vite build into a single binary for Fly.io deployment; React Router in place for future auth-protected routes.
 - **shadcn Base UI variant** — this project uses the newer Base UI-backed shadcn components, not the classic Radix UI variant. New components must be installed with `nvm use 20 && npx shadcn add <name>` then moved from `frontend/@/` to `frontend/src/`.
+- **Plan gating is permanent infrastructure, beta is just the first plan value** — entitlement in `app_metadata.plan` (never `user_metadata`, which is user-editable), enforced in Go for UX and in Postgres triggers for real; export goes through saved plans so the quota binds. See ADR 0004.

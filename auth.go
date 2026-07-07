@@ -18,15 +18,22 @@ const (
 	userIDKey contextKey = "userID"
 	tokenKey  contextKey = "token"
 	isAnonKey contextKey = "isAnon"
+	planKey   contextKey = "plan"
 )
 
 // supabaseClaims matches the JWT issued by Supabase Auth.
 // is_anonymous is present and true for sessions created via signInAnonymously().
+// app_metadata.plan carries the entitlement ("beta"/"pro"; absent = free tier).
+// It lives in app_metadata — not user_metadata — because only the server can
+// write it (ADR 0004).
 type supabaseClaims struct {
 	jwt.RegisteredClaims
 	Email       string `json:"email"`
 	Role        string `json:"role"`
 	IsAnonymous bool   `json:"is_anonymous"`
+	AppMetadata struct {
+		Plan string `json:"plan"`
+	} `json:"app_metadata"`
 }
 
 var jwtKeyFunc jwt.Keyfunc
@@ -78,6 +85,7 @@ func requireAuth(next http.Handler) http.Handler {
 		ctx := context.WithValue(r.Context(), userIDKey, claims.Subject)
 		ctx = context.WithValue(ctx, tokenKey, tokenStr)
 		ctx = context.WithValue(ctx, isAnonKey, claims.IsAnonymous)
+		ctx = context.WithValue(ctx, planKey, claims.AppMetadata.Plan)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
@@ -95,6 +103,33 @@ func blockAnonymous(reason string) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if isAnonymousRequest(r) {
+				writeJSONStatus(w, http.StatusForbidden, upgradeRequired(reason))
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
+// userPlan returns the session's plan claim: "beta", "pro", or "" for the free
+// tier. Must be called after requireAuth has run.
+func userPlan(r *http.Request) string {
+	v, _ := r.Context().Value(planKey).(string)
+	return v
+}
+
+// hasProPlan reports whether the session is entitled to pro features.
+func hasProPlan(r *http.Request) bool {
+	p := userPlan(r)
+	return p == "beta" || p == "pro"
+}
+
+// requireProPlan rejects free-tier sessions with a structured upgrade_required
+// error. For pro-only features (e.g. sharing). Must be chained after requireAuth.
+func requireProPlan(reason string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !hasProPlan(r) {
 				writeJSONStatus(w, http.StatusForbidden, upgradeRequired(reason))
 				return
 			}

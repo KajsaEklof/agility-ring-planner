@@ -20,7 +20,7 @@ interface Props {
 }
 
 export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: Props) {
-  const { requireAccount } = useAuth()
+  const { requireAccount, showProGate } = useAuth()
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
@@ -41,15 +41,59 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
 
   const totalClashes = plan.dayPlans.reduce((n, d) => n + (d.clashes?.length ?? 0), 0)
 
+  // Saves the plan (POST first time, PATCH thereafter) and returns the saved
+  // plan id, or null when the save was rejected — a free-tier quota rejection
+  // opens the pro-gate dialog instead of a toast.
+  const persistPlan = async (type: 'save' | 'export'): Promise<string | null> => {
+    const body = JSON.stringify({
+      showName: plan.showName || 'Untitled plan',
+      agilityPlazaId: plan.identifier,
+      plan,
+    })
+
+    const res = savedPlanId
+      ? await authFetch(`/api/plans/${savedPlanId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        })
+      : await authFetch('/api/plans', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        })
+
+    const json = await res.json()
+    if (json.code === 'upgrade_required') {
+      if (type === 'export') {
+        showProGate("Free accounts can't export plans. Join the beta to unlock exports.")
+        return null
+      }
+      showProGate(json.error)
+      return null
+    }
+    if (!json.success) throw new Error(json.error)
+    if (!savedPlanId) onSaved(json.id)
+    return savedPlanId ?? json.id
+  }
+
+  // Export goes through the saved plan: save first, then download the XLSX
+  // from /api/plans/{id}/export.
   const doExport = async () => {
     setExporting(true)
     try {
-      const res = await authFetch('/api/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(plan),
-      })
-      if (!res.ok) throw new Error('Export failed')
+      const id = await persistPlan('export')
+      if (!id) return
+      const res = await authFetch(`/api/plans/${id}/export`, { method: 'POST' })
+      if (!res.ok) {
+        const json = await res.json().catch(() => null)
+        console.error('Export failed', res.status, json)
+        if (json?.code === 'upgrade_required') {
+          showProGate(json.error)
+          return
+        }
+        throw new Error(json?.error ?? 'Export failed')
+      }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -68,28 +112,8 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   const doSave = async () => {
     setSaving(true)
     try {
-      const body = JSON.stringify({
-        showName: plan.showName || 'Untitled plan',
-        agilityPlazaId: plan.identifier,
-        plan,
-      })
-
-      const res = savedPlanId
-        ? await authFetch(`/api/plans/${savedPlanId}`, {
-            method: 'PATCH',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-          })
-        : await authFetch('/api/plans', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body,
-          })
-
-      const json = await res.json()
-      if (!json.success) throw new Error(json.error)
-      if (!savedPlanId) onSaved(json.id)
-      toast.success('Plan saved')
+      const id = await persistPlan('save')
+      if (id) toast.success('Plan saved')
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Save failed')
     } finally {

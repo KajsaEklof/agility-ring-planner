@@ -68,32 +68,6 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"success": true, "plan": plan})
 }
 
-// handleExport accepts a ShowPlan JSON body and returns an Agility Plaza-format XLSX file.
-func handleExport(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var plan schedule.ShowPlan
-	if err := json.NewDecoder(r.Body).Decode(&plan); err != nil {
-		writeJSON(w, errorResponse("invalid JSON: "+err.Error()))
-		return
-	}
-
-	xlsxData, err := schedule.ExportXLSX(&plan)
-	if err != nil {
-		writeJSON(w, errorResponse("exporting XLSX: "+err.Error()))
-		return
-	}
-
-	log.Printf("export: identifier=%q days=%d", plan.Identifier, len(plan.DayPlans))
-
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="ring-plan.xlsx"`)
-	w.Write(xlsxData)
-}
-
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(v); err != nil {
@@ -158,8 +132,6 @@ func main() {
 
 	// API endpoints — import is fully public (no user data stored)
 	mux.HandleFunc("/api/import", handleImport)
-	// export requires a real (non-anonymous) account
-	mux.Handle("POST /api/export", requireAuth(blockAnonymous("create an account to export your show plan")(http.HandlerFunc(handleExport))))
 
 	// Plan persistence (auth-protected, proxies to Supabase PostgREST)
 	mux.Handle("GET /api/plans", requireAuth(http.HandlerFunc(handleListPlans)))
@@ -167,6 +139,9 @@ func main() {
 	mux.Handle("GET /api/plans/{id}", requireAuth(http.HandlerFunc(handleGetPlan)))
 	mux.Handle("PATCH /api/plans/{id}", requireAuth(http.HandlerFunc(handleUpdatePlan)))
 	mux.Handle("DELETE /api/plans/{id}", requireAuth(http.HandlerFunc(handleDeletePlan)))
+	// Export goes through the saved plan (no stateless variant) so the
+	// free-tier quota binds; requires a real (non-anonymous) account.
+	mux.Handle("POST /api/plans/{id}/export", requireAuth(blockAnonymous("create an account to export your show plan")(http.HandlerFunc(handleExportPlan))))
 
 	// React SPA at /app and /app/...
 	// Vite builds with base="/app/" so all asset references are /app/assets/...

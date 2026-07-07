@@ -3,11 +3,14 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"os"
 	"strings"
-	"log"
+
+	"github.com/projects/agility-ring-planner/schedule"
 )
 
 // supabaseREST calls the Supabase PostgREST API using the caller's JWT, so
@@ -44,6 +47,54 @@ type planRow struct {
 	PlanData       json.RawMessage `json:"plan_data"`
 }
 
+// countOwnedPlans returns how many plans the user owns, up to max. It filters
+// by user_id explicitly — an RLS-scoped count alone would also include plans
+// *shared with* the user, which must not consume their quota.
+func countOwnedPlans(userID, token string, max int) (int, error) {
+	resp, err := supabaseREST(http.MethodGet,
+		fmt.Sprintf("show_plans?select=id&user_id=eq.%s&limit=%d", userID, max),
+		token, nil, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer resp.Body.Close()
+	var rows []struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rows); err != nil {
+		return 0, err
+	}
+	return len(rows), nil
+}
+
+const (
+	quotaSaveMsg      = "Free accounts can save one plan at a time. Delete your saved plan first — or join the beta for unlimited plans."
+	quotaOverLimitMsg = "Your account has more saved plans than the free tier allows. Delete down to one plan — or join the beta for unlimited plans."
+)
+
+// checkFreeQuota enforces the free-tier saved-plan limit (ADR 0004) and writes
+// the structured upgrade_required error when it is exceeded. limit is 1 for
+// creating a new plan, 2 for acting on existing plans (a free user with one
+// plan may edit/export it; only over-quota accounts are blocked).
+// Returns false when the request has been rejected.
+func checkFreeQuota(w http.ResponseWriter, r *http.Request, limit int, msg string) bool {
+	if hasProPlan(r) {
+		return true
+	}
+	userID := r.Context().Value(userIDKey).(string)
+	token := r.Context().Value(tokenKey).(string)
+	n, err := countOwnedPlans(userID, token, limit)
+	if err != nil {
+		writeJSON(w, errorResponse("checking plan quota: "+err.Error()))
+		return false
+	}
+	if n >= limit {
+		writeJSONStatus(w, http.StatusForbidden, upgradeRequired(msg))
+		return false
+	}
+	return true
+}
+
 func handleListPlans(w http.ResponseWriter, r *http.Request) {
 	token := r.Context().Value(tokenKey).(string)
 	resp, err := supabaseREST(http.MethodGet,
@@ -66,6 +117,10 @@ func handleListPlans(w http.ResponseWriter, r *http.Request) {
 func handleCreatePlan(w http.ResponseWriter, r *http.Request) {
 	userID := r.Context().Value(userIDKey).(string)
 	token := r.Context().Value(tokenKey).(string)
+
+	if !checkFreeQuota(w, r, 1, quotaSaveMsg) {
+		return
+	}
 
 	var body struct {
 		ShowName       string          `json:"showName"`
@@ -142,6 +197,10 @@ func handleUpdatePlan(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("handleUpdatePlan: userID=%q planID=%q", r.Context().Value(userIDKey).(string), id)
 
+	if !checkFreeQuota(w, r, 2, quotaOverLimitMsg) {
+		return
+	}
+
 	var body struct {
 		ShowName       string          `json:"showName"`
 		AgilityPlazaID string          `json:"agilityPlazaId"`
@@ -170,6 +229,53 @@ func handleUpdatePlan(w http.ResponseWriter, r *http.Request) {
 	}
 	resp.Body.Close()
 	writeJSON(w, map[string]any{"success": true})
+}
+
+// handleExportPlan loads a saved plan by ID (RLS-scoped, so owners and share
+// recipients can export) and returns it as an Agility Plaza-format XLSX file.
+// Export deliberately has no stateless variant — going through the saved plan
+// is what makes the free-tier quota bind (ADR 0004).
+func handleExportPlan(w http.ResponseWriter, r *http.Request) {
+	token := r.Context().Value(tokenKey).(string)
+	id := r.PathValue("id")
+
+	if !checkFreeQuota(w, r, 2, quotaOverLimitMsg) {
+		return
+	}
+
+	resp, err := supabaseREST(http.MethodGet,
+		"show_plans?id=eq."+id+"&select=plan_data", token, nil, nil)
+	if err != nil {
+		writeJSON(w, errorResponse(err.Error()))
+		return
+	}
+	defer resp.Body.Close()
+
+	var rows []struct {
+		PlanData json.RawMessage `json:"plan_data"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&rows); err != nil || len(rows) == 0 {
+		http.Error(w, "not found", http.StatusNotFound)
+		return
+	}
+
+	var plan schedule.ShowPlan
+	if err := json.Unmarshal(rows[0].PlanData, &plan); err != nil {
+		writeJSON(w, errorResponse("decoding saved plan: "+err.Error()))
+		return
+	}
+
+	xlsxData, err := schedule.ExportXLSX(&plan)
+	if err != nil {
+		writeJSON(w, errorResponse("exporting XLSX: "+err.Error()))
+		return
+	}
+
+	log.Printf("export: planID=%q identifier=%q days=%d", id, plan.Identifier, len(plan.DayPlans))
+
+	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+	w.Header().Set("Content-Disposition", `attachment; filename="ring-plan.xlsx"`)
+	w.Write(xlsxData)
 }
 
 func handleDeletePlan(w http.ResponseWriter, r *http.Request) {

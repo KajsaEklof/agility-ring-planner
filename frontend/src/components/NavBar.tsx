@@ -1,14 +1,15 @@
-import { Link, useLocation, useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useAuth } from '@/lib/AuthContext'
+import { useCurrentPlan } from '@/lib/PlanContext'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, navigationMenuTriggerStyle } from '@/components/ui/navigation-menu'
-import { cn } from '@/lib/utils'
 import { useQueryClient } from '@tanstack/react-query'
 
 export default function NavBar() {
-  const { pathname } = useLocation()
   const navigate = useNavigate()
-  const { user, signOut, requireAccount, showLogin } = useAuth()
+  const { user, plan, signOut, requireAccount, showLogin } = useAuth()
+  const { plan: currentPlan } = useCurrentPlan()
   const queryClient = useQueryClient()
   const isAnon = user?.is_anonymous ?? true
 
@@ -18,6 +19,9 @@ export default function NavBar() {
         <a href="/" className="text-sm font-semibold tracking-tight hover:text-foreground/80 transition-colors mr-2">
           Agility Ring Planner
         </a>
+        {plan === 'beta' && (
+          <Badge variant="secondary" className="uppercase tracking-wide -ml-2">Beta</Badge>
+        )}
 
         <NavigationMenu>
           <NavigationMenuList>
@@ -33,6 +37,14 @@ export default function NavBar() {
                 render={<Link to="/">Import New</Link>}
               />
             </NavigationMenuItem>
+            {currentPlan && (
+              <NavigationMenuItem>
+                <NavigationMenuLink
+                  className={navigationMenuTriggerStyle()}
+                  render={<Link to="/plan">Current Plan</Link>}
+                />
+              </NavigationMenuItem>
+            )}
           </NavigationMenuList>
         </NavigationMenu>
 
