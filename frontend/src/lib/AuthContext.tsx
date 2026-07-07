@@ -11,6 +11,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabase'
 import UpgradeModal from '@/components/UpgradeModal'
+import LoginModal from '@/components/LoginModal'
 
 type AuthContextType = {
   session: Session | null
@@ -23,6 +24,7 @@ type AuthContextType = {
   // calls onSuccess once the identity is linked. Calls onSuccess immediately if
   // the user already has a permanent account.
   requireAccount: (onSuccess: () => void) => void
+  showLogin: () => void
 }
 
 const AuthContext = createContext<AuthContextType | null>(null)
@@ -33,6 +35,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  const [loginModalOpen, setLoginModalOpen] = useState(false)
   const pendingCallback = useRef<(() => void) | null>(null)
 
   useEffect(() => {
@@ -81,6 +84,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           navigate('/')
         }
       }
+      if (event === 'SIGNED_OUT' && !session) {
+        supabase.auth.signInAnonymously().then(({ data, error }) => {
+          if (cancelled) return
+          if (!error && data.session) {
+            // console.log('Anonymous session created', data.session)
+            setSession(data.session)
+            setUser(data.user)
+          } else if (error) {
+            console.error('Failed to create anonymous session', error, data)
+          }
+          setLoading(false)
+        })
+      }
 
       // When an anonymous identity is upgraded to a permanent account, fire
       // any pending action that was waiting behind the upgrade modal.
@@ -125,12 +141,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUpgradeModalOpen(true)
   }
 
+  const showLogin = () => setLoginModalOpen(true)
+
   return (
     <AuthContext.Provider
-      value={{ session, user, loading, signIn, signUp, signOut, requireAccount }}
+      value={{ session, user, loading, signIn, signUp, signOut, requireAccount, showLogin }}
     >
       {children}
-      <UpgradeModal open={upgradeModalOpen} onClose={() => setUpgradeModalOpen(false)} />
+      <UpgradeModal
+        open={upgradeModalOpen}
+        onClose={() => setUpgradeModalOpen(false)}
+        onShowLogin={() => { setUpgradeModalOpen(false); setLoginModalOpen(true) }}
+      />
+      <LoginModal
+        open={loginModalOpen}
+        onClose={() => setLoginModalOpen(false)}
+        onShowSignUp={() => { setLoginModalOpen(false); setUpgradeModalOpen(true) }}
+      />
     </AuthContext.Provider>
   )
 }

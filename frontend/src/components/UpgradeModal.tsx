@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 interface Props {
   open: boolean
   onClose: () => void
+  onShowLogin?: () => void
 }
 
 // UpgradeModal converts an anonymous Supabase session into a permanent account
@@ -22,7 +23,7 @@ interface Props {
 // If the project requires email confirmation, the session is not immediately
 // upgraded; AuthProvider will fire the callback once the user confirms via email
 // (tab sync via localStorage events).
-export default function UpgradeModal({ open, onClose }: Props) {
+export default function UpgradeModal({ open, onClose, onShowLogin }: Props) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
@@ -96,12 +97,14 @@ export default function UpgradeModal({ open, onClose }: Props) {
             {loading ? 'Creating account…' : 'Create account'}
           </Button>
 
-          <p className="text-xs text-center text-muted-foreground">
-            Already have an account?{' '}
-            <a href="/app/login" className="underline underline-offset-2">
-              Sign in
-            </a>
-          </p>
+          {onShowLogin && (
+            <p className="text-xs text-center text-muted-foreground">
+              Already have an account?{' '}
+              <button type="button" onClick={onShowLogin} className="underline underline-offset-2">
+                Log in
+              </button>
+            </p>
+          )}
         </form>
       </DialogContent>
     </Dialog>

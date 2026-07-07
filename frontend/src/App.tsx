@@ -4,8 +4,8 @@ import type { ShowPlan } from './types'
 import UploadPage from './pages/UploadPage'
 import PlanPage from './pages/PlanPage'
 import PlansPage from './pages/PlansPage'
-import LoginPage from './pages/LoginPage'
 import ProtectedRoute from './components/ProtectedRoute'
+import AccountSettings from './pages/AccountSettings'
 
 export default function App() {
   const [plan, setPlan] = useState<ShowPlan | null>(null)
@@ -18,7 +18,6 @@ export default function App() {
 
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
       <Route
         path="/"
         element={
@@ -52,6 +51,7 @@ export default function App() {
           </ProtectedRoute>
         }
       />
+      <Route path="/account-settings" element={<ProtectedRoute requireRealAccount><AccountSettings /></ProtectedRoute>} />
     </Routes>
   )
 }
