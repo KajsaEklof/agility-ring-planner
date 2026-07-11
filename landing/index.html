@@ -5,233 +5,94 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Ring Planner — Agility Show Planning</title>
     <meta name="description" content="Ring Planner helps agility show managers build and optimise ring schedules, detect clashes, and export Agility Plaza-compatible spreadsheets." />
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@1.0.1/dist/basecoat.cdn.min.css" />
     <style>
-       /* Tweakcn theme — mirrors frontend/src/index.css so the landing page
-         shares the exact same colour palette as the app. */
-      :root {
-        --background: oklch(0.9730 0.0133 286.1503);
-        --foreground: oklch(0.3015 0.0572 282.4176);
-        --card: oklch(1.0000 0 0);
-        --card-foreground: oklch(0.3015 0.0572 282.4176);
-        --popover: oklch(1.0000 0 0);
-        --popover-foreground: oklch(0.3015 0.0572 282.4176);
-        --primary: oklch(0.5417 0.1790 288.0332);
-        --primary-foreground: oklch(1.0000 0 0);
-        --secondary: oklch(0.9174 0.0435 292.6901);
-        --secondary-foreground: oklch(0.4143 0.1039 288.1742);
-        --muted: oklch(0.9580 0.0133 286.1454);
-        --muted-foreground: oklch(0.5426 0.0465 284.7435);
-        --accent: oklch(0.9207 0.0382 259.2887);
-        --accent-foreground: oklch(0.3015 0.0572 282.4176);
-        --destructive: oklch(0.6861 0.2061 14.9941);
-        --destructive-foreground: oklch(1.0000 0 0);
-        --border: oklch(0.9115 0.0216 285.9625);
-        --input: oklch(0.9115 0.0216 285.9625);
-        --ring: oklch(0.5417 0.1790 288.0332);
-        --radius: 0.5rem;
-        --font-sans: Geist, ui-sans-serif, sans-serif, system-ui;
-      }
+      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+      body { font-family: system-ui, -apple-system, sans-serif; color: #1a1a1a; background: #fff; line-height: 1.6; }
+      a { color: inherit; }
 
-      .dark {
-        --background: oklch(0.1743 0.0227 283.7998);
-        --foreground: oklch(0.9185 0.0257 285.8834);
-        --card: oklch(0.2284 0.0384 282.9324);
-        --card-foreground: oklch(0.9185 0.0257 285.8834);
-        --popover: oklch(0.2284 0.0384 282.9324);
-        --popover-foreground: oklch(0.9185 0.0257 285.8834);
-        --primary: oklch(0.7162 0.1597 290.3962);
-        --primary-foreground: oklch(0.1743 0.0227 283.7998);
-        --secondary: oklch(0.3139 0.0736 283.4591);
-        --secondary-foreground: oklch(0.8367 0.0849 285.9111);
-        --muted: oklch(0.2710 0.0621 281.4377);
-        --muted-foreground: oklch(0.7166 0.0462 285.1741);
-        --accent: oklch(0.3354 0.0828 280.9705);
-        --accent-foreground: oklch(0.9185 0.0257 285.8834);
-        --destructive: oklch(0.6861 0.2061 14.9941);
-        --destructive-foreground: oklch(1.0000 0 0);
-        --border: oklch(0.3261 0.0597 282.5832);
-        --input: oklch(0.3261 0.0597 282.5832);
-        --ring: oklch(0.7162 0.1597 290.3962);
-        --radius: 0.5rem;
-        --font-sans: Geist, ui-sans-serif, sans-serif, system-ui;
-      }
+      header { border-bottom: 1px solid #e5e5e5; padding: 1rem 2rem; display: flex; align-items: center; justify-content: space-between; }
+      header .logo { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+      header nav { display: flex; gap: 2rem; font-size: 0.9rem; }
+      header nav a { text-decoration: none; color: #555; }
+      header nav a:hover { color: #1a1a1a; }
 
-      body { font-family: Geist, ui-sans-serif, sans-serif, system-ui; }
-      
-      .site-header {
-        border-bottom: 1px solid var(--border);
-        padding: 0 1.5rem;
-        height: 3.5rem;
-        display: flex;
-        align-items: center;
-      }
-      .site-header-inner {
-        width: 100%;
-        max-width: 64rem;
-        margin: 0 auto;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .site-logo {
-        font-weight: 600;
-        letter-spacing: -0.02em;
-      }
-      .site-nav {
-        display: flex;
-        align-items: center;
-        gap: 1.5rem;
-      }
-      .container {
-        max-width: 64rem;
-        margin: 0 auto;
-        padding: 0 1.5rem;
-      }
-      .container-narrow {
-        max-width: 48rem;
-        margin: 0 auto;
-        padding: 0 1.5rem;
-      }
-      .hero {
-        text-align: center;
-        padding: 5rem 1.5rem 4rem;
-      }
-      .hero-title {
-        font-size: clamp(2rem, 5vw, 2.75rem);
-        font-weight: 700;
-        letter-spacing: -0.03em;
-        margin-bottom: 1.25rem;
-      }
-      .hero-subtitle {
-        font-size: 1.125rem;
-        color: var(--muted-foreground);
-        max-width: 36rem;
-        margin: 0 auto 2rem;
-      }
-      .section {
-        padding-bottom: 4rem;
-      }
-      .section-last {
-        padding-bottom: 5rem;
-      }
-      .section-title {
-        font-size: 1.5rem;
-        font-weight: 700;
-        margin-bottom: 1.5rem;
-      }
-      .feature-grid {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
-        gap: 1rem;
-      }
-      .link-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.5rem;
-      }
-      .link-list-item {
-        display: flex;
-        justify-content: space-between;
-        align-items: center;
-      }
-      .site-footer {
-        border-top: 1px solid var(--border);
-        padding: 1.5rem;
-        text-align: center;
-        font-size: 0.8rem;
-        color: var(--muted-foreground);
-      }
+      .hero { max-width: 720px; margin: 5rem auto 4rem; padding: 0 2rem; text-align: center; }
+      .hero h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; margin-bottom: 1.25rem; }
+      .hero p { font-size: 1.15rem; color: #555; margin-bottom: 2rem; max-width: 540px; margin-left: auto; margin-right: auto; }
+      .cta { display: inline-block; background: #1a1a1a; color: #fff; text-decoration: none; padding: 0.75rem 2rem; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: opacity 0.15s; }
+      .cta:hover { opacity: 0.85; }
+
+      .features { max-width: 960px; margin: 0 auto 5rem; padding: 0 2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 2rem; }
+      .feature { border: 1px solid #e5e5e5; border-radius: 10px; padding: 1.5rem; }
+      .feature h3 { font-size: 1rem; font-weight: 700; margin-bottom: 0.5rem; }
+      .feature p { font-size: 0.9rem; color: #555; }
+
+      section.docs { max-width: 720px; margin: 0 auto 5rem; padding: 0 2rem; }
+      section.docs h2 { font-size: 1.5rem; font-weight: 700; margin-bottom: 1.5rem; }
+      .doc-links { display: flex; flex-direction: column; gap: 0.75rem; }
+      .doc-links a { text-decoration: none; color: #1a1a1a; border: 1px solid #e5e5e5; border-radius: 8px; padding: 0.875rem 1.25rem; display: flex; justify-content: space-between; align-items: center; font-size: 0.95rem; transition: border-color 0.15s; }
+      .doc-links a:hover { border-color: #1a1a1a; }
+
+      footer { border-top: 1px solid #e5e5e5; padding: 2rem; text-align: center; font-size: 0.85rem; color: #888; }
     </style>
   </head>
   <body>
-
-    <header class="site-header">
-      <div class="site-header-inner">
-        <span class="site-logo">Ring Planner</span>
-        <nav class="site-nav">
-          <a href="#features" class="btn" data-variant="ghost" data-size="sm">Features</a>
-          <a href="#docs" class="btn" data-variant="ghost" data-size="sm">Docs</a>
-          <a href="#faq" class="btn" data-variant="ghost" data-size="sm">FAQ</a>
-          <a href="/app" class="btn" data-size="sm">Open App</a>
-        </nav>
-      </div>
+    <header>
+      <span class="logo">Ring Planner</span>
+      <nav>
+        <a href="#features">Features</a>
+        <a href="#docs">Docs</a>
+        <a href="#faq">FAQ</a>
+        <a href="/app" style="background:#1a1a1a;color:#fff;padding:0.4rem 1rem;border-radius:6px;font-weight:600;">Open App</a>
+      </nav>
     </header>
 
-    <main>
+    <div class="hero">
+      <h1>Build better agility show schedules</h1>
+      <p>Import your Agility Plaza spreadsheet, drag classes between rings, detect clashes automatically, and export a ready-to-use schedule.</p>
+      <a class="cta" href="/app">Open Ring Planner</a>
+    </div>
 
-      <!-- Hero -->
-      <section class="hero">
-        <!-- <h1 class="hero-title">Build better agility show schedules</h1> -->
-        <h1 class="hero-title">Smarter ring plans, fewer clashes</h1>
-        <p class="hero-subtitle">
-          Automatic timings for every class, clash detection across every ring, and a finished ring plan in minutes instead of weekends.
-        </p>
-        <a href="/app" class="btn" data-size="lg">Try it for free</a>
-      </section>
+    <div class="features" id="features">
+      <div class="feature">
+        <h3>Import from Agility Plaza</h3>
+        <p>Drop in your XLSX export and Ring Planner parses every ring, class, grade, and height automatically.</p>
+      </div>
+      <div class="feature">
+        <h3>Clash detection</h3>
+        <p>Instantly see which dogs would need to run in two rings at once, with precise timing across all rings.</p>
+      </div>
+      <div class="feature">
+        <h3>Drag-and-drop scheduling</h3>
+        <p>Reorder classes within a ring or move them between rings. Timing and clashes update in real time.</p>
+      </div>
+      <div class="feature">
+        <h3>Export back to XLSX</h3>
+        <p>Produces an Agility Plaza-compatible spreadsheet, preserving all original metadata and identifiers.</p>
+      </div>
+    </div>
 
-      <!-- Features -->
-      <section id="features" class="section">
-        <div class="container">
-          <div class="feature-grid">
-            <div class="card">
-              <header>
-                <h3>Import from Agility Plaza</h3>
-                <p>Drop in your XLSX export and Ring Planner parses every ring, class, grade, and height automatically.</p>
-              </header>
-            </div>
-            <div class="card">
-              <header>
-                <h3>Clash detection</h3>
-                <p>Instantly see which dogs would need to run in two rings at once, with precise timing across all rings.</p>
-              </header>
-            </div>
-            <div class="card">
-              <header>
-                <h3>Drag-and-drop classes</h3>
-                <p>Reorder classes within a ring or move them between rings. Timing and clashes update in real time.</p>
-              </header>
-            </div>
-            <div class="card">
-              <header>
-                <h3>Export back to XLSX</h3>
-                <p>Produces an Agility Plaza-compatible spreadsheet, preserving all original metadata and identifiers.</p>
-              </header>
-            </div>
-          </div>
-        </div>
-      </section>
+    <section class="docs" id="docs">
+      <h2>Documentation</h2>
+      <div class="doc-links">
+        <a href="#getting-started">Getting started <span>→</span></a>
+        <a href="#importing">Importing a spreadsheet <span>→</span></a>
+        <a href="#scheduling">Scheduling classes <span>→</span></a>
+        <a href="#exporting">Exporting <span>→</span></a>
+      </div>
+    </section>
 
-      <!-- Docs -->
-      <section id="docs" class="section">
-        <div class="container-narrow">
-          <h2 class="section-title">Documentation</h2>
-          <div class="link-list">
-            <a href="#getting-started" class="btn link-list-item" data-variant="outline">Getting started <span>→</span></a>
-            <a href="#importing" class="btn link-list-item" data-variant="outline">Importing a spreadsheet <span>→</span></a>
-            <a href="#scheduling" class="btn link-list-item" data-variant="outline">Scheduling classes <span>→</span></a>
-            <a href="#exporting" class="btn link-list-item" data-variant="outline">Exporting <span>→</span></a>
-          </div>
-        </div>
-      </section>
+    <section class="docs" id="faq">
+      <h2>FAQ</h2>
+      <div class="doc-links">
+        <a href="#faq-formats">Which class formats are supported? <span>→</span></a>
+        <a href="#faq-clash">How does clash detection work? <span>→</span></a>
+        <a href="#faq-lunch">Can I add a lunch break? <span>→</span></a>
+      </div>
+    </section>
 
-      <!-- FAQ -->
-      <section id="faq" class="section-last">
-        <div class="container-narrow">
-          <h2 class="section-title">FAQ</h2>
-          <div class="link-list">
-            <a href="#faq-formats" class="btn link-list-item" data-variant="outline">Which class formats are supported? <span>→</span></a>
-            <a href="#faq-clash" class="btn link-list-item" data-variant="outline">How does clash detection work? <span>→</span></a>
-            <a href="#faq-lunch" class="btn link-list-item" data-variant="outline">Can I add a lunch break? <span>→</span></a>
-          </div>
-        </div>
-      </section>
-
-    </main>
-
-    <footer class="site-footer">
+    <footer>
       &copy; 2026 Ring Planner. Built for agility show managers.
     </footer>
-
   </body>
 </html>
