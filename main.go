@@ -8,12 +8,16 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"strings"
 
 	"github.com/projects/agility-ring-planner/schedule"
 )
 
 //go:embed frontend/dist
-var frontendDist embed.FS
+var appDist embed.FS
+
+//go:embed landing
+var landingDist embed.FS
 
 // handleImport accepts a multipart form upload of an Agility Plaza XLSX file
 // and returns a ShowPlan as JSON with computed timing and clash detection.
@@ -64,32 +68,6 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"success": true, "plan": plan})
 }
 
-// handleExport accepts a ShowPlan JSON body and returns an Agility Plaza-format XLSX file.
-func handleExport(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodPost {
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-
-	var plan schedule.ShowPlan
-	if err := json.NewDecoder(r.Body).Decode(&plan); err != nil {
-		writeJSON(w, errorResponse("invalid JSON: "+err.Error()))
-		return
-	}
-
-	xlsxData, err := schedule.ExportXLSX(&plan)
-	if err != nil {
-		writeJSON(w, errorResponse("exporting XLSX: "+err.Error()))
-		return
-	}
-
-	log.Printf("export: identifier=%q days=%d", plan.Identifier, len(plan.DayPlans))
-
-	w.Header().Set("Content-Type", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
-	w.Header().Set("Content-Disposition", `attachment; filename="ring-plan.xlsx"`)
-	w.Write(xlsxData)
-}
-
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(v); err != nil {
@@ -97,8 +75,20 @@ func writeJSON(w http.ResponseWriter, v any) {
 	}
 }
 
+func writeJSONStatus(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Printf("writeJSONStatus: %v", err)
+	}
+}
+
 func errorResponse(msg string) map[string]any {
 	return map[string]any{"success": false, "error": msg}
+}
+
+func upgradeRequired(msg string) map[string]any {
+	return map[string]any{"success": false, "code": "upgrade_required", "error": msg}
 }
 
 func formInt(r *http.Request, key string) int {
@@ -116,18 +106,69 @@ func formInt(r *http.Request, key string) int {
 	return n
 }
 
-func main() {
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/import", handleImport)
-	mux.HandleFunc("/api/export", handleExport)
+// spaHandler serves a React SPA from an embedded FS.
+// Requests for files that exist (JS/CSS assets) are served directly.
+// Everything else falls back to index.html so the client-side router handles the path.
+func spaHandler(fsys fs.FS) http.Handler {
+	fileServer := http.FileServer(http.FS(fsys))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := strings.TrimPrefix(r.URL.Path, "/")
+		if name == "" {
+			name = "index.html"
+		}
+		if _, err := fs.Stat(fsys, name); err != nil {
+			r.URL.Path = "/"
+		}
+		fileServer.ServeHTTP(w, r)
+	})
+}
 
-	// In development the Vite dev server proxies /api to this process.
-	// In production the built React app is embedded and served here.
-	dist, err := fs.Sub(frontendDist, "frontend/dist")
-	if err != nil {
-		log.Fatalf("embedding frontend: %v", err)
+func main() {
+	if err := initAuth(); err != nil {
+		log.Fatalf("auth init: %v", err)
 	}
-	mux.Handle("/", http.FileServer(http.FS(dist)))
+
+	mux := http.NewServeMux()
+
+	// API endpoints — import is fully public (no user data stored)
+	mux.HandleFunc("/api/import", handleImport)
+
+	// Plan persistence (auth-protected, proxies to Supabase PostgREST)
+	mux.Handle("GET /api/plans", requireAuth(http.HandlerFunc(handleListPlans)))
+	mux.Handle("POST /api/plans", requireAuth(blockAnonymous("create an account to create a plan")(http.HandlerFunc(handleCreatePlan))))
+	mux.Handle("GET /api/plans/{id}", requireAuth(http.HandlerFunc(handleGetPlan)))
+	mux.Handle("PATCH /api/plans/{id}", requireAuth(http.HandlerFunc(handleUpdatePlan)))
+	mux.Handle("DELETE /api/plans/{id}", requireAuth(http.HandlerFunc(handleDeletePlan)))
+	// Export goes through the saved plan (no stateless variant) so the
+	// free-tier quota binds; requires a real (non-anonymous) account.
+	mux.Handle("POST /api/plans/{id}/export", requireAuth(blockAnonymous("create an account to export your show plan")(http.HandlerFunc(handleExportPlan))))
+
+	// React SPA at /app and /app/...
+	// Vite builds with base="/app/" so all asset references are /app/assets/...
+	// Client-side routes (/app, /app/plan) fall back to index.html.
+	app, err := fs.Sub(appDist, "frontend/dist")
+	if err != nil {
+		log.Fatalf("embedding app: %v", err)
+	}
+	appH := spaHandler(app)
+	mux.HandleFunc("/app", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = "/"
+		appH.ServeHTTP(w, r)
+	})
+	mux.HandleFunc("/app/", func(w http.ResponseWriter, r *http.Request) {
+		r.URL.Path = strings.TrimPrefix(r.URL.Path, "/app")
+		if r.URL.Path == "" {
+			r.URL.Path = "/"
+		}
+		appH.ServeHTTP(w, r)
+	})
+
+	// Landing / marketing site at /
+	landing, err := fs.Sub(landingDist, "landing")
+	if err != nil {
+		log.Fatalf("embedding landing: %v", err)
+	}
+	mux.Handle("/", http.FileServer(http.FS(landing)))
 
 	port := os.Getenv("PORT")
 	if port == "" {

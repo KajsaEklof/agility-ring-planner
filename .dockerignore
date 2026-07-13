@@ -17,3 +17,7 @@
 **/.vscode
 **/*.swp
 fly.toml
+
+# env files — local secrets must not reach the Docker build context
+.env
+**/.env.local

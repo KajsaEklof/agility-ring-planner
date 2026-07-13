@@ -1,11 +1,12 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
-import { Settings } from 'lucide-react'
+import { Download, Settings, Save } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { authFetch } from '@/lib/api'
+import { useAuth } from '@/lib/AuthContext'
 import type { ShowPlan, DayPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import DayPlanView from '../components/DayPlanView'
@@ -14,11 +15,14 @@ import SettingsDrawer from '../components/SettingsDrawer'
 interface Props {
   plan: ShowPlan
   onPlanChange: (plan: ShowPlan) => void
+  savedPlanId: string | null
+  onSaved: (id: string) => void
 }
 
-export default function PlanPage({ plan, onPlanChange }: Props) {
-  const navigate = useNavigate()
+export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: Props) {
+  const { requireAccount, showProGate } = useAuth()
   const [exporting, setExporting] = useState(false)
+  const [saving, setSaving] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
 
   const updateDay = (index: number, day: DayPlan) => {
@@ -37,15 +41,59 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
 
   const totalClashes = plan.dayPlans.reduce((n, d) => n + (d.clashes?.length ?? 0), 0)
 
-  const exportPlan = async () => {
+  // Saves the plan (POST first time, PATCH thereafter) and returns the saved
+  // plan id, or null when the save was rejected — a free-tier quota rejection
+  // opens the pro-gate dialog instead of a toast.
+  const persistPlan = async (type: 'save' | 'export'): Promise<string | null> => {
+    const body = JSON.stringify({
+      showName: plan.showName || 'Untitled plan',
+      agilityPlazaId: plan.identifier,
+      plan,
+    })
+
+    const res = savedPlanId
+      ? await authFetch(`/api/plans/${savedPlanId}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        })
+      : await authFetch('/api/plans', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body,
+        })
+
+    const json = await res.json()
+    if (json.code === 'upgrade_required') {
+      if (type === 'export') {
+        showProGate("Free accounts can't export plans. Join the beta to unlock exports.")
+        return null
+      }
+      showProGate(json.error)
+      return null
+    }
+    if (!json.success) throw new Error(json.error)
+    if (!savedPlanId) onSaved(json.id)
+    return savedPlanId ?? json.id
+  }
+
+  // Export goes through the saved plan: save first, then download the XLSX
+  // from /api/plans/{id}/export.
+  const doExport = async () => {
     setExporting(true)
     try {
-      const res = await fetch('/api/export', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(plan),
-      })
-      if (!res.ok) throw new Error('Export failed')
+      const id = await persistPlan('export')
+      if (!id) return
+      const res = await authFetch(`/api/plans/${id}/export`, { method: 'POST' })
+      if (!res.ok) {
+        const json = await res.json().catch(() => null)
+        console.error('Export failed', res.status, json)
+        if (json?.code === 'upgrade_required') {
+          showProGate(json.error)
+          return
+        }
+        throw new Error(json?.error ?? 'Export failed')
+      }
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
@@ -57,9 +105,27 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Export failed')
     } finally {
-      setTimeout(() => setExporting(false), 500) // keep button disabled for a short while to avoid double-clicks
+      setTimeout(() => setExporting(false), 500) // keep button disabled briefly to prevent double-clicks
     }
   }
+
+  const doSave = async () => {
+    setSaving(true)
+    try {
+      const id = await persistPlan('save')
+      if (id) toast.success('Plan saved')
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Save failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  // Both save and export require a real (non-anonymous) account.
+  // requireAccount opens the upgrade modal for anonymous users and fires the
+  // action automatically once the identity is linked.
+  const exportPlan = () => requireAccount(doExport)
+  const savePlan = () => requireAccount(doSave)
 
   return (
     <div className="min-h-screen bg-background flex flex-col">
@@ -68,7 +134,7 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
         <div className="max-w-screen-2xl mx-auto px-6 py-3 flex items-center gap-4">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">
-              {plan.showName || 'Ring Planner'}
+              {plan.showName}
             </h1>
             {plan.identifier && (
               <p className="text-xs text-muted-foreground">Agility Plaza Show ID: {plan.identifier}</p>
@@ -84,18 +150,19 @@ export default function PlanPage({ plan, onPlanChange }: Props) {
             <Separator orientation="vertical" className="h-6" />
             <Button
               variant="ghost"
-              size="sm"
               onClick={() => setSettingsOpen(true)}
               className="gap-1.5"
             >
               <Settings size={14} />
               Show settings
             </Button>
-            <Button variant="outline" size="sm" onClick={() => navigate('/')}>
-              Import new
+<Button variant="ghost" onClick={savePlan} disabled={saving} className="gap-1.5 min-w-[90px]">
+              <Save size={14} />
+              {saving ? 'Saving…' : savedPlanId ? 'Save' : 'Save plan'}
             </Button>
-            <Button size="sm" onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
-              {exporting ? 'Exporting…' : 'Export XLSX'}
+            <Button  onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
+              <Download size={14} />
+              {exporting ? 'Exporting…' : 'Export'}
             </Button>
           </div>
         </div>

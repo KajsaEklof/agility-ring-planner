@@ -19,6 +19,7 @@ Two processes run in parallel. The Vite dev server proxies `/api/*` requests to 
 
 **Backend (Go API — port 8080):**
 ```bash
+source .env   # Supabase dev config — required or startup fails
 go run .
 ```
 
@@ -44,6 +45,10 @@ The Go binary embeds the built React app and serves everything on port 8080.
 ## Deploy (Fly.io)
 
 ```bash
-cd frontend && npm run build && cd ..
-fly deploy
+scripts/db-push-prod.sh   # apply pending migrations to the prod database
+fly deploy                # Docker builds the frontend and Go binary
 ```
+
+See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full workflow: environment
+setup, where Supabase config lives (Fly secrets, `.env`, `frontend/.env.production`),
+and how dev vs prod databases are kept separate.
