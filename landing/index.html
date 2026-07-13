@@ -3,96 +3,360 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ring Planner — Agility Show Planning</title>
+    <title>Agility Ring Planner — Smarter ring plans, fewer clashes</title>
     <meta name="description" content="Ring Planner helps agility show managers build and optimise ring schedules, detect clashes, and export Agility Plaza-compatible spreadsheets." />
+
+    <!-- Theme script FIRST — before stylesheets — prevents dark mode flash -->
+    <script>
+      (() => {
+        try {
+          const s = localStorage.getItem('themeMode');
+          if (s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
+            document.documentElement.classList.add('dark');
+        } catch (_) {}
+        const apply = d => {
+          document.documentElement.classList.toggle('dark', d);
+          try { localStorage.setItem('themeMode', d ? 'dark' : 'light'); } catch (_) {}
+        };
+        document.addEventListener('basecoat:theme', e => {
+          const m = e.detail?.mode;
+          apply(m === 'dark' ? true : m === 'light' ? false : !document.documentElement.classList.contains('dark'));
+        });
+      })();
+    </script>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@0.3.11/dist/basecoat.cdn.min.css">
     <style>
-      *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
-      body { font-family: system-ui, -apple-system, sans-serif; color: #1a1a1a; background: #fff; line-height: 1.6; }
-      a { color: inherit; }
+      :root {
+        /* --background: #ffffff;
+        --foreground: #0a0a0a;
+        --card: #fafaf9;
+        --card-foreground: #0a0a0a;
+        --popover: #ffffff;
+        --popover-foreground: #0a0a0a; */
+        --primary: #a684ff;
+        --primary-foreground: #1c1917;
+        --secondary: #00b8db;
+        --secondary-foreground: #1c1917;
+      }
 
-      header { border-bottom: 1px solid #e5e5e5; padding: 1rem 2rem; display: flex; align-items: center; justify-content: space-between; }
-      header .logo { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
-      header nav { display: flex; gap: 2rem; font-size: 0.9rem; }
-      header nav a { text-decoration: none; color: #555; }
-      header nav a:hover { color: #1a1a1a; }
+      .text-primary { color: var(--primary); }
+      /* ── Project custom utilities ───────────────────────────────────────
+         Layout classes not shipped in basecoat.cdn.min.css (the CDN bundle
+         has no general Tailwind utilities). All colors come from Basecoat's
+         default theme variables — no hardcoded hex.
+         ─────────────────────────────────────────────────────────────────── */
 
-      .hero { max-width: 720px; margin: 5rem auto 4rem; padding: 0 2rem; text-align: center; }
-      .hero h1 { font-size: clamp(2rem, 5vw, 3rem); font-weight: 800; letter-spacing: -0.03em; line-height: 1.15; margin-bottom: 1.25rem; }
-      .hero p { font-size: 1.15rem; color: #555; margin-bottom: 2rem; max-width: 540px; margin-left: auto; margin-right: auto; }
-      .cta { display: inline-block; background: #1a1a1a; color: #fff; text-decoration: none; padding: 0.75rem 2rem; border-radius: 8px; font-weight: 600; font-size: 0.95rem; transition: opacity 0.15s; }
-      .cta:hover { opacity: 0.85; }
+      .site-header {
+        border-bottom: 1px solid var(--border);
+        padding: 1rem 2rem;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 1rem;
+      }
+      .site-header .logo { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
+      .site-nav { display: flex; align-items: center; gap: 1.5rem; }
+      .site-nav > a:not(.btn-sm) {
+        font-size: 0.9rem;
+        text-decoration: none;
+        color: var(--muted-foreground);
+        transition: color 200ms ease-out;
+      }
+      .site-nav > a:not(.btn-sm):hover { color: var(--foreground); }
 
-      .features { max-width: 960px; margin: 0 auto 5rem; padding: 0 2rem; display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 2rem; }
-      .feature { border: 1px solid #e5e5e5; border-radius: 10px; padding: 1.5rem; }
-      .feature h3 { font-size: 1rem; font-weight: 700; margin-bottom: 0.5rem; }
-      .feature p { font-size: 0.9rem; color: #555; }
+      .hero { max-width: 540px; margin: 5rem auto 4rem; padding: 0 2rem; text-align: center; }
+      .hero h1 {
+        font-size: clamp(2rem, 5vw, 3rem);
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        line-height: 1.15;
+        margin-bottom: 1.25rem;
+      }
+      .hero p {
+        font-size: 1.15rem;
+        color: var(--muted-foreground);
+        margin: 0 auto 2rem;
+        max-width: 590px;
+      }
+
+      /* Feature-card grid: 4-up on large screens, 2x2 on medium, stacked on
+         small — never an orphaned card on its own row */
+      .features {
+        max-width: 1120px;
+        margin: 0 auto 5rem;
+        padding: 0 2rem;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 1.5rem;
+      }
+      @media (min-width: 900px) {
+        .features { grid-template-columns: repeat(4, 1fr); }
+      }
+      @media (max-width: 560px) {
+        .features { grid-template-columns: 1fr; }
+      }
+
+      /* Beta band: full-width tinted strip between features and docs */
+      .beta-band {
+        background: var(--muted);
+        border-top: 1px solid var(--border);
+        border-bottom: 1px solid var(--border);
+        padding: 4rem 2rem;
+        margin-bottom: 5rem;
+        text-align: center;
+      }
+      .beta-band-inner { max-width: 640px; margin: 0 auto; }
+      .beta-band h2 {
+        font-size: clamp(1.4rem, 3vw, 1.75rem);
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        margin: 1rem 0 0.75rem;
+      }
+      .beta-band p {
+        color: var(--muted-foreground);
+        margin: 0 auto 1.75rem;
+        max-width: 560px;
+      }
+      .beta-perks {
+        display: flex;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: 0.5rem 1.5rem;
+        margin-bottom: 1.75rem;
+        font-size: 0.9rem;
+      }
+      .beta-perks span { display: inline-flex; align-items: center; gap: 0.4rem; }
+      .beta-perks svg { color: var(--primary); flex-shrink: 0; }
 
       section.docs { max-width: 720px; margin: 0 auto 5rem; padding: 0 2rem; }
       section.docs h2 { font-size: 1.5rem; font-weight: 700; margin-bottom: 1.5rem; }
-      .doc-links { display: flex; flex-direction: column; gap: 0.75rem; }
-      .doc-links a { text-decoration: none; color: #1a1a1a; border: 1px solid #e5e5e5; border-radius: 8px; padding: 0.875rem 1.25rem; display: flex; justify-content: space-between; align-items: center; font-size: 0.95rem; transition: border-color 0.15s; }
-      .doc-links a:hover { border-color: #1a1a1a; }
 
-      footer { border-top: 1px solid #e5e5e5; padding: 2rem; text-align: center; font-size: 0.85rem; color: #888; }
+      /* Accordion — Basecoat added .accordion in v1.x; this CDN pins 0.3.11,
+         so replicate its styles here using the 0.3.x theme variables */
+      .accordion { display: flex; flex-direction: column; width: 100%; }
+      .accordion > details:not(:last-child) { border-bottom: 1px solid var(--border); }
+      .accordion > details > summary {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        cursor: pointer;
+        list-style: none;
+        padding: 1rem 0;
+        /* font-size: 0.875rem; */
+        font-weight: 500;
+        text-align: left;
+        border-radius: calc(var(--radius) - 2px);
+        transition: all 200ms ease-out;
+      }
+      .accordion > details > summary::-webkit-details-marker { display: none; }
+      .accordion > details > summary:hover { text-decoration: underline; }
+      .accordion > details > summary:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
+      }
+      .accordion > details > summary::after {
+        content: "";
+        flex-shrink: 0;
+        width: 0.625rem;
+        height: 0.625rem;
+        margin-top: 0.3rem;
+        border-right: 1.5px solid var(--muted-foreground);
+        border-bottom: 1.5px solid var(--muted-foreground);
+        transform: rotate(45deg);
+        transition: transform 200ms ease-out;
+      }
+      .accordion > details[open] > summary::after { transform: rotate(225deg); }
+      .accordion > details > :not(summary) { overflow: hidden; padding-bottom: 1rem; }
+
+      .site-footer {
+        border-top: 1px solid var(--border);
+        padding: 2rem;
+        text-align: center;
+        font-size: 0.85rem;
+        color: var(--muted-foreground);
+      }
+
+      /* Dark-mode icon toggling — Basecoat toggles .dark on <html> */
+      .icon-light { display: inline-block; }
+      .icon-dark  { display: none; }
+      .dark .icon-light { display: none; }
+      .dark .icon-dark  { display: inline-block; }
+
+      /* Icon-button sizing — Tailwind size-8 not in CDN */
+      .btn-icon-outline { width: 2rem; height: 2rem; flex-shrink: 0; }
+      .btn-icon-outline svg { flex-shrink: 0; }
+
+      @media (max-width: 640px) {
+        .site-nav > a:not(.btn-sm) { display: none; }
+      }
     </style>
+    <script src="https://cdn.jsdelivr.net/npm/basecoat-css@0.3.11/dist/js/all.min.js" defer></script>
   </head>
   <body>
-    <header>
-      <span class="logo">Ring Planner</span>
-      <nav>
+    <header class="site-header">
+      <span class="logo">Agility Ring Planner</span>
+      <nav class="site-nav">
         <a href="#features">Features</a>
+        <a href="#beta">Pricing</a>
         <a href="#docs">Docs</a>
         <a href="#faq">FAQ</a>
-        <a href="/app" style="background:#1a1a1a;color:#fff;padding:0.4rem 1rem;border-radius:6px;font-weight:600;">Open App</a>
+        <a href="/app" class="btn-sm">Open App</a>
+        <button type="button" class="btn-icon-outline" aria-label="Toggle theme"
+                onclick="document.dispatchEvent(new CustomEvent('basecoat:theme'))">
+          <svg class="icon-dark" width="16" height="16" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
+          </svg>
+          <svg class="icon-light" width="16" height="16" viewBox="0 0 24 24"
+               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
+          </svg>
+        </button>
       </nav>
     </header>
 
     <div class="hero">
-      <h1>Build better agility show schedules</h1>
-      <p>Import your Agility Plaza spreadsheet, drag classes between rings, detect clashes automatically, and export a ready-to-use schedule.</p>
-      <a class="cta" href="/app">Open Ring Planner</a>
+      <h1><span class="text-primary">Clash-free</span> ring plans in minutes, not hours</h1>
+      <p>Automatic clash detection and estimated ring timings — turning hours of manual planning into minutes.</p>
+      
+      <!-- <h1>Smarter ring plans giving you <span class="text-primary">fewer clashes</span></h1> -->
+      <!-- <p>Import Agility Plaza spreadsheets, drag and drop classes between rings, detect clashes automatically and export a ready-to-use ring plan.</p> -->
+      <a class="btn" href="/app">Try for free</a>
     </div>
 
     <div class="features" id="features">
-      <div class="feature">
-        <h3>Import from Agility Plaza</h3>
-        <p>Drop in your XLSX export and Ring Planner parses every ring, class, grade, and height automatically.</p>
+      <div class="card">
+        <header>
+          <h2>Upload ring plan from Agility Plaza</h2>
+        </header>
+        <section>
+          <p class="text-sm text-muted-foreground">Upload your ring plan spreadsheet from Agility Plaza. Every ring, judge, class, grade, and height is automatically parsed.</p>
+        </section>
       </div>
-      <div class="feature">
-        <h3>Clash detection</h3>
-        <p>Instantly see which dogs would need to run in two rings at once, with precise timing across all rings.</p>
+      <div class="card">
+        <header>
+          <h2>Automatic clash detection</h2>
+        </header>
+        <section>
+          <p class="text-sm text-muted-foreground">Instantly see which heights and grades would run at the same time, with precise timing across all rings.</p>
+        </section>
       </div>
-      <div class="feature">
-        <h3>Drag-and-drop scheduling</h3>
-        <p>Reorder classes within a ring or move them between rings. Timing and clashes update in real time.</p>
+      <div class="card">
+        <header>
+          <h2>Drag-and-drop scheduling</h2>
+        </header>
+        <section>
+          <p class="text-sm text-muted-foreground">Reorder classes within a ring or move them between rings. Timing and clashes update in real time.</p>
+        </section>
       </div>
-      <div class="feature">
-        <h3>Export back to XLSX</h3>
-        <p>Produces an Agility Plaza-compatible spreadsheet, preserving all original metadata and identifiers.</p>
+      <div class="card">
+        <header>
+          <h2>Export back to spreadsheet</h2>
+        </header>
+        <section>
+          <p class="text-sm text-muted-foreground">Produces an Agility Plaza-compatible spreadsheet, preserving all original metadata and identifiers.</p>
+        </section>
       </div>
     </div>
 
+    <section class="beta-band" id="beta">
+      <div class="beta-band-inner">
+        <span class="badge">BETA</span>
+        <h2>All Pro features are free while we're in beta</h2>
+        <p>Agility Ring Planner is in beta, and we're shaping it together with real shows and real ring plans. Until launch, every Pro feature is free — no card, no catch.</p>
+        <div class="beta-perks">
+          <span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            Unlimited saved plans
+          </span>
+          <!-- <span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            Share plans with your show team
+          </span> -->
+          <span>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
+            A say in what we build next
+          </span>
+        </div>
+        <a class="btn" href="/app">Join the beta</a>
+      </div>
+    </section>
+
     <section class="docs" id="docs">
       <h2>Documentation</h2>
-      <div class="doc-links">
-        <a href="#getting-started">Getting started <span>→</span></a>
-        <a href="#importing">Importing a spreadsheet <span>→</span></a>
-        <a href="#scheduling">Scheduling classes <span>→</span></a>
-        <a href="#exporting">Exporting <span>→</span></a>
-      </div>
+      <section class="accordion">
+        <details name="docs" id="getting-started">
+          <summary>Getting started</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Create a ring plan for your show by uploading your Agility Plaza ring plan spreadsheet with all entries. Rings, judges, classes, grades, and heights are parsed automatically — you'll see your full ring plan laid out ring by ring within seconds.</p>
+          </section>
+        </details>
+         <details name="docs" id="exporting">
+          <summary>Use your preferred show timings</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">You can define the timing preferences for your show, 30 min or 60 min lunch breaks, how long an estimated agility or jumping run would take, course changing and walking and so on.</p>
+          </section>
+        </details>
+        <details name="docs" id="importing">
+          <summary>Importing a spreadsheet</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Agility Ring Planner accepts the standard Agility Plaza ring plan export. Upload it as-is — no reformatting needed. All original metadata and identifiers are preserved so your export stays fully compatible.</p>
+          </section>
+        </details>
+        <details name="docs" id="scheduling">
+          <summary>Scheduling classes</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Drag and drop classes to reorder them within a ring or move them between rings. Timings recalculate as you go, and any clashes the change introduces or resolves are flagged immediately.</p>
+          </section>
+        </details>
+        <details name="docs" id="exporting">
+          <summary>Exporting</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">When you're happy with the plan, export it back to an Agility Plaza-compatible spreadsheet, ready to upload — with every original identifier intact.</p>
+          </section>
+        </details>
+        <details name="docs" id="exporting">
+          <summary>Save multiple plans</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Create an account to save and manage multiple ring plans at the same time.</p>
+          </section>
+        </details>
+      </section>
     </section>
 
     <section class="docs" id="faq">
       <h2>FAQ</h2>
-      <div class="doc-links">
-        <a href="#faq-formats">Which class formats are supported? <span>→</span></a>
-        <a href="#faq-clash">How does clash detection work? <span>→</span></a>
-        <a href="#faq-lunch">Can I add a lunch break? <span>→</span></a>
-      </div>
+      <section class="accordion">
+        <details name="faq" id="faq-formats">
+          <summary>Which class formats are supported?</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Any class that appears in an Agility Plaza ring plan is supported, including graded and combined classes across all grade combinations and heights. If your class doesn't appear on import, contact us and we will get it added.</p>
+          </section>
+        </details>
+        <details name="faq" id="faq-clash">
+          <summary>How does clash detection work?</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Agility Ring Planner calculates the running time of every class from its entries and flags where the same grade and height combination would be running in more than one ring at the same time. As you make changes, the planner updates the timing calculations in real-time to ensure no conflicts arise.</p>
+          </section>
+        </details>
+        <details name="faq" id="faq-clash">
+          <summary>Will this make my show 100% clash-free?</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">While Agility Ring Planner helps minimize clashes, it cannot guarantee a completely clash-free show. Handlers withdraw on the day, judges have an extra long course and unforeseen circumstances can still lead to clashes. Agility Ring Planner is designed to automate the calculation process and reduce the time you spend on working out class timings.</p>
+          </section>
+        </details>
+        <details name="faq" id="faq-lunch">
+          <summary>Can I add a lunch break?</summary>
+          <section>
+            <p class="text-sm text-muted-foreground">Yes — breaks can be added, or removed, to any ring and are factored into the timing calculations just like a class.</p>
+          </section>
+        </details>
+      </section>
     </section>
 
-    <footer>
-      &copy; 2026 Ring Planner. Built for agility show managers.
+    <footer class="site-footer">
+      &copy; 2026 Ring Planner. Built for agility show organisers.
     </footer>
   </body>
 </html>

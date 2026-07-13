@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, navigationMenuTriggerStyle } from '@/components/ui/navigation-menu'
 import { useQueryClient } from '@tanstack/react-query'
+import { LogOut } from 'lucide-react'
 
 export default function NavBar() {
   const navigate = useNavigate()
@@ -59,7 +60,8 @@ export default function NavBar() {
               </Button>
             </>
           ) : (
-            <Button variant="secondary" onClick={() => { queryClient.removeQueries({ queryKey: ['plans'] }); signOut(); navigate('/'); }}>
+            <Button variant="outline" onClick={() => { queryClient.removeQueries({ queryKey: ['plans'] }); signOut(); navigate('/'); }}>
+              <LogOut className="w-4 h-4 mr-2" />
               Log out
             </Button>
           )}
