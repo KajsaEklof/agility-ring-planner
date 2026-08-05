@@ -10,6 +10,7 @@ import type { Session, User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabase'
+import { hasAuthRedirectParams, isAuthCallbackPath } from './authRedirect'
 import UpgradeModal from '@/components/UpgradeModal'
 import LoginModal from '@/components/LoginModal'
 import ProGateModal from '@/components/ProGateModal'
@@ -23,7 +24,7 @@ type AuthContextType = {
   plan: string | null
   isPro: boolean
   signIn: (email: string, password: string) => Promise<{ error: string | null }>
-  signUp: (email: string, password: string) => Promise<{ error: string | null }>
+  // signUp: (email: string, password: string) => Promise<{ error: string | null }>
   signOut: () => Promise<void>
   // Opens the account-upgrade modal if the current session is anonymous, then
   // calls onSuccess once the identity is linked. Calls onSuccess immediately if
@@ -54,12 +55,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false
 
+    // A confirmation link is landing on this page load. AuthCallback owns the
+    // URL and will produce the session; minting an anonymous one here would
+    // race the token exchange and could win it.
+    const authRedirectLanding = hasAuthRedirectParams()
+
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (cancelled) return
       console.log('Initial session', session)
       if (session) {
         setSession(session)
         setUser(session.user)
+        setLoading(false)
+      } else if (authRedirectLanding) {
         setLoading(false)
       } else {
         // No session at all — create an anonymous one so every visitor has a
@@ -82,19 +90,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
+      // console.log('Auth state changed', event, session)
       setSession(session)
       setUser(session?.user ?? null)
 
       // Email confirmation redirect: Supabase fires SIGNED_IN and appends auth
       // tokens to the URL. Explicit password sign-ins don't touch the URL, so
       // this check avoids showing the toast on normal sign-ins from LoginPage.
-      if (event === 'SIGNED_IN' && session?.user && !session.user.is_anonymous) {
+      // On /auth/callback the page itself toasts and decides where to send the
+      // user (honouring ?next), so stay out of its way.
+      if (event === 'SIGNED_IN' && session?.user && !session.user.is_anonymous && !isAuthCallbackPath()) {
         const isAuthRedirect =
           window.location.hash.includes('access_token') ||
           new URLSearchParams(window.location.search).has('code')
         if (isAuthRedirect) {
-          toast.success('Email confirmed! You are now signed in.')
+          // Clear the persistent "check your email" toast from UpgradeModal now
+          // that the wait it describes is over. No-op if it was never shown.
+          toast.dismiss('confirm-email')
+           toast.success('Email confirmed! You are now logged in.', {
+              id: 'success-confirm-email',
+              duration: Infinity,
+              closeButton: true,
+            })
           navigate('/')
+        } else {
+          const allToasts = toast.getToasts();
+          const confirmEmailToast = allToasts.find(toast => toast.id === 'confirm-email');
+          if (confirmEmailToast) {
+            toast.dismiss('confirm-email')
+            toast.success('Email confirmed! You are now logged in.', {
+              id: 'success-confirm-email',
+              duration: Infinity,
+              closeButton: true,
+            })
+          }
         }
       }
       if (event === 'SIGNED_OUT' && !session) {
@@ -114,6 +143,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // When an anonymous identity is upgraded to a permanent account, fire
       // any pending action that was waiting behind the upgrade modal.
       if (event === 'USER_UPDATED' && session?.user && !session.user.is_anonymous) {
+        // console.log('User upgraded to permanent account, firing pending callback')
+        // Covers the cross-tab case: confirming in another tab syncs the session
+        // here and fires USER_UPDATED, so this tab's persistent "check your
+        // email" toast is cleared even though it never saw the redirect.
+        toast.dismiss('confirm-email')
         const cb = pendingCallback.current
         if (cb) {
           pendingCallback.current = null
@@ -136,10 +170,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return { error: error?.message ?? null }
   }
 
-  const signUp = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signUp({ email, password })
-    return { error: error?.message ?? null }
-  }
+  // const signUp = async (email: string, password: string) => {
+  //   const { error } = await supabase.auth.signUp({ email, password })
+  //   return { error: error?.message ?? null }
+  // }
 
   const signOut = async () => {
     await supabase.auth.signOut()
@@ -163,7 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, user, loading, plan, isPro, signIn, signUp, signOut, requireAccount, showLogin, showProGate }}
+      value={{ session, user, loading, plan, isPro, signIn, signOut, requireAccount, showLogin, showProGate }}
     >
       {children}
       <UpgradeModal

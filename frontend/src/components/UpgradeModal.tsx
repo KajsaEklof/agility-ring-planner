@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
+import { authCallbackUrl } from '@/lib/authRedirect'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -34,7 +35,13 @@ export default function UpgradeModal({ open, onClose, onShowLogin }: Props) {
     setError(null)
     setLoading(true)
 
-    const { data, error } = await supabase.auth.updateUser({ email, password })
+    // emailRedirectTo sends the confirmation link to /app/auth/callback instead
+    // of the project Site URL, so the link lands somewhere that knows how to
+    // finish the exchange. It must also be in the Supabase redirect allow-list.
+    const { data, error } = await supabase.auth.updateUser(
+      { email, password },
+      { emailRedirectTo: authCallbackUrl() },
+    )
 
     setLoading(false)
 
@@ -51,8 +58,16 @@ export default function UpgradeModal({ open, onClose, onShowLogin }: Props) {
       // Modal stays open briefly; AuthProvider closes it via setUpgradeModalOpen(false).
     } else {
       // Email confirmation required — close the modal and let the user know.
+      // The toast persists (duration: Infinity) because it describes a state the
+      // user is still waiting on; AuthProvider dismisses it by id once the
+      // confirmation redirect lands. The stable id also means a second submit
+      // updates this toast rather than stacking another permanent one.
       onClose()
-      toast.success('Check your email to confirm your account. Once confirmed your action will complete automatically.')
+      toast.success('Check your email to confirm your account. Once confirmed, return here and your action will complete automatically.', {
+        id: 'confirm-email',
+        duration: Infinity,
+        closeButton: true,
+      })
     }
   }
 

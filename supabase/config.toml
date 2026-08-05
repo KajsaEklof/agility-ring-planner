@@ -14,7 +14,13 @@ enabled = true
 # Supabase dashboard (Authentication → URL Configuration) — this only matters
 # if you ever run the local Docker stack.
 site_url = "http://127.0.0.1:3000"
-additional_redirect_urls = ["https://127.0.0.1:3000"]
+# /app/auth/callback is where auth emails land (frontend/src/pages/AuthCallback.tsx).
+# The cloud project needs the same entries under Authentication → URL Configuration.
+additional_redirect_urls = [
+  "https://127.0.0.1:3000",
+  "http://127.0.0.1:3000/app/auth/callback",
+  "http://localhost:5173/app/auth/callback",
+]
 jwt_expiry = 3600
 enable_refresh_token_rotation = true
 refresh_token_reuse_interval = 10

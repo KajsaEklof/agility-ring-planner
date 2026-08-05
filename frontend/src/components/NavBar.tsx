@@ -5,7 +5,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { NavigationMenu, NavigationMenuItem, NavigationMenuLink, NavigationMenuList, navigationMenuTriggerStyle } from '@/components/ui/navigation-menu'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOut } from 'lucide-react'
+import { LogOut, MessageCircleQuestionMark } from 'lucide-react'
 
 export default function NavBar() {
   const navigate = useNavigate()
@@ -46,6 +46,14 @@ export default function NavBar() {
                 />
               </NavigationMenuItem>
             )}
+            <NavigationMenuItem>
+              <NavigationMenuLink
+                className={navigationMenuTriggerStyle()}
+                render={<Link to="/help">
+                  <MessageCircleQuestionMark className="w-4 h-4" />
+                  Help</Link>}
+              />
+            </NavigationMenuItem>
           </NavigationMenuList>
         </NavigationMenu>
 
