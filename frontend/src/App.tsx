@@ -6,6 +6,9 @@ import PlanPage from './pages/PlanPage'
 import PlansPage from './pages/PlansPage'
 import ProtectedRoute from './components/ProtectedRoute'
 import AccountSettings from './pages/AccountSettings'
+import AuthCallback from './pages/AuthCallback'
+import HelpPage from './pages/HelpPage'
+import { AUTH_CALLBACK_PATH } from './lib/authRedirect'
 
 export default function App() {
   const { plan, setPlan, savedPlanId, setSavedPlanId } = useCurrentPlan()
@@ -51,6 +54,12 @@ export default function App() {
         }
       />
       <Route path="/account-settings" element={<ProtectedRoute requireRealAccount><AccountSettings /></ProtectedRoute>} />
+      {/* Not wrapped in ProtectedRoute: static contact info, and it should stay
+          reachable for anyone who can't get a session. */}
+      <Route path="/help" element={<HelpPage />} />
+      {/* Not wrapped in ProtectedRoute: this route establishes the session, so
+          it must render before one exists. */}
+      <Route path={AUTH_CALLBACK_PATH} element={<AuthCallback />} />
     </Routes>
   )
 }

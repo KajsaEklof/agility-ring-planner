@@ -24,6 +24,9 @@ createRoot(document.getElementById('root')!).render(
                 <main className="flex-1 overflow-y-auto">
                   <App />
                 </main>
+                <footer className="border-t p-8 text-center text-[0.85rem] text-muted-foreground">
+                  &copy; 2026 All rights reserved. Built for agility show organisers.
+                </footer>
               </div>
               <Toaster position="bottom-right" richColors />
             </TooltipProvider>
