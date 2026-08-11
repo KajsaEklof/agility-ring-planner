@@ -38,16 +38,22 @@ function UnassignedCard({ cls }: { cls: Class }) {
 
 interface Props {
   classes: Class[]
+  /** Index the active drag would land at, when unassigned is the target. */
+  dropIndex: number | null
   onClassesChange: (classes: Class[]) => void
 }
 
-export default function UnassignedColumn({ classes }: Props) {
+function DropLine() {
+  return <div className="h-0.5 -my-0.5 bg-primary rounded-full" />
+}
+
+export default function UnassignedColumn({ classes, dropIndex }: Props) {
   const items = classes ?? []
   const { setNodeRef, isOver } = useDroppable({ id: 'unassigned' })
 
   return (
     <div className="min-w-[220px] flex-shrink-0 w-56">
-      <Card className="h-full border-dashed">
+      <Card className="border-dashed">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm text-muted-foreground">Unassigned</h3>
@@ -67,8 +73,14 @@ export default function UnassignedColumn({ classes }: Props) {
                 <span className="text-xs text-muted-foreground">Drop here</span>
               </div>
             ) : (
-              items.map(cls => <UnassignedCard key={cls.number} cls={cls} />)
+              items.map((cls, i) => (
+                <div key={cls.number} className="space-y-1.5">
+                  {dropIndex === i && <DropLine />}
+                  <UnassignedCard cls={cls} />
+                </div>
+              ))
             )}
+            {dropIndex !== null && dropIndex >= items.length && items.length > 0 && <DropLine />}
           </SortableContext>
         </CardContent>
       </Card>

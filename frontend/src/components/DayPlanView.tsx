@@ -1,26 +1,38 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { toast } from 'sonner'
 import { PlusCircle } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
-  closestCorners,
+  pointerWithin,
+  rectIntersection,
   PointerSensor,
   KeyboardSensor,
   useSensor,
   useSensors,
+  type CollisionDetection,
   type DragStartEvent,
   type DragOverEvent,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { arrayMove, sortableKeyboardCoordinates } from '@dnd-kit/sortable'
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { Button } from '@/components/ui/button'
 import type { DayPlan, TimingConfig, ClassSlot, Class, Ring } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
+import {
+  dayBounds,
+  offsetToMins,
+  snapMins,
+  timeToInsertIndex,
+  lunchPositionForTime,
+  RING_HEADER_PX,
+  type DayBounds,
+} from '../lib/timeAxis'
 import { ClassCardDisplay } from './ClassCard'
-import RingColumn, { buildMixed, lunchBreakId } from './RingColumn'
+import RingColumn from './RingColumn'
 import UnassignedColumn from './UnassignedColumn'
 import RingEditDialog from './RingEditDialog'
+import TimeAxis from './TimeAxis'
 
 interface Props {
   day: DayPlan
@@ -31,6 +43,14 @@ interface Props {
 // ---- helpers ----------------------------------------------------------------
 
 type ContainerId = string // "ring-N" | "unassigned"
+
+/** Where the active drag would land: a container plus a slot index within it. */
+interface DropTarget {
+  containerId: ContainerId
+  index: number
+  /** Snapped drop time — set for ring targets, null for unassigned. */
+  mins: number | null
+}
 
 function isLunchId(id: string | number): boolean {
   return typeof id === 'string' && id.startsWith('lunch-break-')
@@ -65,66 +85,18 @@ function findActiveSlot(day: DayPlan, classNum: number): ClassSlot | null {
   return null
 }
 
-// Reorder within a ring using the mixed (class + lunch break) item list.
-function reorderRing(
-  day: DayPlan,
-  activeId: string,
-  overId: string,
-  containerId: ContainerId,
-  timing: TimingConfig,
-): DayPlan {
-  if (!containerId.startsWith('ring-')) return day
-  const rn = parseInt(containerId.split('-')[1])
-
-  return {
-    ...day,
-    rings: day.rings.map(r => {
-      if (r.number !== rn) return r
-
-      const lunchActive = r.lunchBreakEnabled !== false && (timing.lunchBreakMins ?? 0) > 0
-      const mixed = buildMixed(r, lunchActive)
-      const lid = lunchBreakId(r.number)
-
-      const fromIdx = mixed.findIndex(item =>
-        item.type === 'lunch' ? lid === activeId : String(item.slot.class.number) === activeId
-      )
-      const toIdx = mixed.findIndex(item =>
-        item.type === 'lunch' ? lid === overId : String(item.slot.class.number) === overId
-      )
-      if (fromIdx < 0 || toIdx < 0 || fromIdx === toIdx) return r
-
-      const newMixed = arrayMove(mixed, fromIdx, toIdx)
-      const newSlots = newMixed.filter(item => item.type === 'class').map(item => item.slot)
-
-      // Derive new lunchBreakPosition from where the lunch card landed in the mixed list.
-      // lunchBreakPosition = index in slots[] after which the lunch break sits.
-      let newLunchPos: number | undefined = r.lunchBreakPosition
-      if (lunchActive) {
-        const lunchMixedIdx = newMixed.findIndex(item => item.type === 'lunch')
-        if (lunchMixedIdx >= 0) {
-          const classCountBefore = newMixed.slice(0, lunchMixedIdx).filter(i => i.type === 'class').length
-          newLunchPos = Math.max(0, classCountBefore - 1)
-        }
-      }
-
-      return { ...r, slots: newSlots, lunchBreakPosition: newLunchPos }
-    }),
-  }
-}
-
-// Move a class cross-ring, adjusting lunchBreakPosition on both ends.
-function moveItem(
+/**
+ * Move a class to `index` within `toId`, adjusting lunchBreakPosition at both
+ * ends. Times are not written here — recalculateDayPlan derives them from the
+ * new slot order.
+ */
+function applyMove(
   day: DayPlan,
   classNum: number,
   fromId: ContainerId,
   toId: ContainerId,
-  overId: number | string,
-  // timing: TimingConfig,
+  index: number,
 ): DayPlan {
-  const overStr = String(overId)
-  const overIsLunch = isLunchId(overStr)
-  const overNum = overIsLunch ? NaN : Number(overId)
-
   let movingClass: Class | undefined
   let movingSlot: ClassSlot | undefined
   let rings = day.rings
@@ -135,10 +107,10 @@ function moveItem(
     const rn = parseInt(fromId.split('-')[1])
     rings = rings.map(r => {
       if (r.number !== rn) return r
-      const slot = (r.slots ?? []).find(s => s.class.number === classNum)
+      const oldSlots = r.slots ?? []
+      const slot = oldSlots.find(s => s.class.number === classNum)
       movingSlot = slot
       movingClass = slot?.class
-      const oldSlots = r.slots ?? []
       const newSlots = oldSlots.filter(s => s.class.number !== classNum)
 
       let newLunchPos = r.lunchBreakPosition
@@ -167,50 +139,40 @@ function moveItem(
     rings = rings.map(r => {
       if (r.number !== rn) return r
       const slots = [...(r.slots ?? [])]
-
-      let insertIdx: number
-      if (overIsLunch) {
-        // Dropping on the lunch break card → insert just before it
-        insertIdx = r.lunchBreakPosition !== undefined
-          ? Math.min(r.lunchBreakPosition + 1, slots.length)
-          : slots.length
-      } else {
-        const idx = isNaN(overNum) ? -1 : slots.findIndex(s => s.class.number === overNum)
-        insertIdx = idx >= 0 ? idx : slots.length
-      }
-
+      const insertIdx = Math.min(Math.max(index, 0), slots.length)
       slots.splice(insertIdx, 0, newSlot)
 
       let newLunchPos = r.lunchBreakPosition
-      if (newLunchPos !== undefined && insertIdx <= newLunchPos) {
-        newLunchPos = newLunchPos + 1
-      }
+      if (newLunchPos !== undefined && insertIdx <= newLunchPos) newLunchPos = newLunchPos + 1
 
       return { ...r, slots, lunchBreakPosition: newLunchPos }
     })
   } else {
-    const overIdx = isNaN(overNum) ? -1 : unassigned.findIndex(c => c.number === overNum)
     const next = [...unassigned]
-    if (overIdx >= 0) next.splice(overIdx, 0, movingClass)
-    else next.push(movingClass)
+    next.splice(Math.min(Math.max(index, 0), next.length), 0, movingClass)
     unassigned = next
   }
 
   return { ...day, rings, unassigned }
 }
 
-function reorderInContainer(
-  day: DayPlan,
-  activeNum: number,
-  overNum: number,
-  // containerId: ContainerId,
-): DayPlan {
-  if (activeNum === overNum) return day
-  const ua = day.unassigned ?? []
-  const from = ua.findIndex(c => c.number === activeNum)
-  const to = ua.findIndex(c => c.number === overNum)
-  if (from < 0 || to < 0) return day
-  return { ...day, unassigned: arrayMove(ua, from, to) }
+/** Reposition a ring's lunch break to the boundary nearest the drop time. */
+function applyLunchMove(day: DayPlan, ringNum: number, mins: number, dayStartMins: number): DayPlan {
+  return {
+    ...day,
+    rings: day.rings.map(r => {
+      if (r.number !== ringNum) return r
+      const slots = r.slots ?? []
+      if (slots.length < 2) return r
+      return { ...r, lunchBreakPosition: lunchPositionForTime(slots, mins, dayStartMins) }
+    }),
+  }
+}
+
+// Prefer the droppable under the pointer; fall back to overlap for keyboard drags.
+const collisionStrategy: CollisionDetection = args => {
+  const hits = pointerWithin(args)
+  return hits.length > 0 ? hits : rectIntersection(args)
 }
 
 // ---- component --------------------------------------------------------------
@@ -228,6 +190,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   const [activeId, setActiveId] = useState<number | null>(null)
   const [activeSlot, setActiveSlot] = useState<ClassSlot | null>(null)
   const [activeLunchBreak, setActiveLunchBreak] = useState(false)
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [editingRing, setEditingRing] = useState<Ring | null>(null)
 
   // Sync when parent updates (but not mid-drag)
@@ -240,7 +203,55 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
 
+  const bounds = useMemo(
+    () => dayBounds(currentDay.rings, timing),
+    [currentDay.rings, timing],
+  )
+
   const totalClashes = currentDay.clashes?.length ?? 0
+
+  /**
+   * Resolve a drag position to a container + insertion index.
+   *
+   * For ring targets the drop time comes from the dragged card's top edge — the
+   * edge that represents its start time — measured against the ring body. Class
+   * times are derived from slot order, so that time is then resolved to the
+   * insertion index whose neighbours straddle it.
+   */
+  function resolveDropTarget(
+    event: DragOverEvent | DragEndEvent,
+    dayState: DayPlan,
+    axis: DayBounds,
+  ): DropTarget | null {
+    const { active, over } = event
+    if (!over) return null
+
+    const toId = findContainerId(dayState, over.id)
+    if (!toId) return null
+
+    if (!toId.startsWith('ring-')) {
+      // Unassigned has no time axis — index comes from the card being hovered.
+      const overNum = Number(over.id)
+      const items = dayState.unassigned ?? []
+      const idx = isNaN(overNum) ? -1 : items.findIndex(c => c.number === overNum)
+      return { containerId: toId, index: idx >= 0 ? idx : items.length, mins: null }
+    }
+
+    const rect = active.rect.current.translated
+    if (!rect) return null
+
+    const raw = offsetToMins(rect.top - over.rect.top, axis.startMins)
+    const mins = Math.min(Math.max(snapMins(raw), axis.startMins), axis.endMins)
+
+    const rn = parseInt(toId.split('-')[1])
+    const ring = dayState.rings.find(r => r.number === rn)
+    if (!ring) return null
+
+    const activeNum = Number(active.id)
+    const slots = (ring.slots ?? []).filter(s => s.class.number !== activeNum)
+
+    return { containerId: toId, index: timeToInsertIndex(slots, mins, axis.startMins), mins }
+  }
 
   function handleDragStart({ active }: DragStartEvent) {
     const aid = String(active.id)
@@ -254,42 +265,43 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       setActiveSlot(findActiveSlot(currentDay, num))
       setActiveLunchBreak(false)
     }
+    setDropTarget(null)
   }
 
-  function handleDragOver({ active, over }: DragOverEvent) {
-    if (!over || active.id === over.id) return
-    const activeStr = String(active.id)
-    const fromId = findContainerId(currentDay, active.id)
-    const toId = findContainerId(currentDay, over.id)
-    if (!fromId || !toId) return
+  function handleDragOver(event: DragOverEvent) {
+    const fromId = findContainerId(currentDay, event.active.id)
+    const target = resolveDropTarget(event, currentDay, bounds)
 
-    // Lunch break can't cross rings
-    if (isLunchId(activeStr) && fromId !== toId) return
-
-    if (fromId !== toId) {
-      // Cross-ring class move
-      setCurrentDay(prev => moveItem(prev, Number(active.id), fromId, toId, over.id))
-    } else if (fromId.startsWith('ring-')) {
-      // Within-ring reorder — handles both class↔class and class↔lunch
-      setCurrentDay(prev => reorderRing(prev, activeStr, String(over.id), fromId, timing))
-    } else {
-      // Within-unassigned reorder
-      const overNum = Number(over.id)
-      if (!isNaN(overNum)) {
-        setCurrentDay(prev => reorderInContainer(prev, Number(active.id), overNum))
-      }
+    // Lunch break belongs to its ring and can't cross columns
+    if (isLunchId(String(event.active.id)) && target?.containerId !== fromId) {
+      setDropTarget(null)
+      return
     }
+
+    setDropTarget(target)
   }
 
-  function handleDragEnd({ over }: DragEndEvent) {
+  function handleDragEnd(event: DragEndEvent) {
+    const activeIdStr = String(event.active.id)
+    const fromId = findContainerId(currentDay, event.active.id)
+    const target = resolveDropTarget(event, currentDay, bounds)
+
     setActiveId(null)
     setActiveSlot(null)
     setActiveLunchBreak(false)
-    if (!over) {
-      setCurrentDay(day) // revert on cancel
-      return
+    setDropTarget(null)
+
+    if (!fromId || !target) return
+
+    let next: DayPlan
+    if (isLunchId(activeIdStr)) {
+      if (target.containerId !== fromId || target.mins === null) return
+      next = applyLunchMove(currentDay, ringNumFromLunchId(activeIdStr), target.mins, bounds.startMins)
+    } else {
+      next = applyMove(currentDay, Number(event.active.id), fromId, target.containerId, target.index)
     }
-    const updated = recalculateDayPlan(currentDay, timing)
+
+    const updated = recalculateDayPlan(next, timing)
     setCurrentDay(updated)
     onDayChange(updated)
   }
@@ -335,7 +347,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   return (
     <DndContext
       sensors={sensors}
-      collisionDetection={closestCorners}
+      collisionDetection={collisionStrategy}
       onDragStart={handleDragStart}
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
@@ -362,14 +374,22 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         <div className="flex gap-4 items-start w-max min-w-full">
           <UnassignedColumn
             classes={currentDay.unassigned ?? []}
+            dropIndex={dropTarget?.containerId === 'unassigned' ? dropTarget.index : null}
             onClassesChange={unassigned => onDayChange({ ...currentDay, unassigned })}
           />
+
+          <TimeAxis bounds={bounds} />
+
           {currentDay.rings.map((ring, i) => (
             <RingColumn
               key={ring.number}
               ring={ring}
               clashes={currentDay.clashes ?? []}
               timing={timing}
+              bounds={bounds}
+              dropAtMins={
+                dropTarget?.containerId === `ring-${ring.number}` ? dropTarget.mins : null
+              }
               onRingChange={updated => {
                 const rings = [...currentDay.rings]
                 rings[i] = updated
@@ -381,7 +401,10 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
           ))}
 
           {/* Add ring button */}
-          <div className="min-w-[220px] flex-shrink-0 w-56 flex items-start pt-1">
+          <div
+            className="min-w-[220px] flex-shrink-0 w-56 flex items-start"
+            style={{ paddingTop: RING_HEADER_PX - 72 }}
+          >
             <Button
               variant="outline"
               className="w-full gap-2 border-dashed text-muted-foreground"
@@ -407,7 +430,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         )}
         {activeLunchBreak && (
           <div className="w-56 shadow-lg rotate-1 opacity-95">
-            <div className="my-1.5 flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 select-none">
+            <div className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 select-none">
               <span className="text-xs">☀️</span>
               <span className="text-xs font-medium text-amber-700 dark:text-amber-400 flex-1">Lunch break</span>
             </div>

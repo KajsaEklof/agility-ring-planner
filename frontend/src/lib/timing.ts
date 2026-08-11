@@ -1,11 +1,11 @@
 import type { Class, ClassSlot, Ring, DayPlan, TimingConfig, Clash } from '../types'
 
-function toMins(hhmm: string): number {
+export function toMins(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number)
   return h * 60 + m
 }
 
-function toHHMM(mins: number): string {
+export function toHHMM(mins: number): string {
   const h = Math.floor(mins / 60) % 24
   const m = mins % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
