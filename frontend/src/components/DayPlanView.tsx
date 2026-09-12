@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo } from 'react'
+import { useState, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
 import { PlusCircle } from 'lucide-react'
 import {
@@ -11,12 +11,13 @@ import {
   useSensor,
   useSensors,
   type CollisionDetection,
+  type KeyboardCoordinateGetter,
   type DragStartEvent,
   type DragOverEvent,
   type DragEndEvent,
 } from '@dnd-kit/core'
-import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 import { Button } from '@/components/ui/button'
+import { TooltipProvider } from '@/components/ui/tooltip'
 import type { DayPlan, TimingConfig, ClassSlot, Class, Ring } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import {
@@ -25,6 +26,9 @@ import {
   snapMins,
   timeToInsertIndex,
   lunchPositionForTime,
+  formatMins,
+  PX_PER_MIN,
+  TICK_MINS,
   RING_HEADER_PX,
   type DayBounds,
 } from '../lib/timeAxis'
@@ -156,6 +160,23 @@ function applyMove(
   return { ...day, rings, unassigned }
 }
 
+/**
+ * Set or clear a class's pin. Classes in the unassigned column have no time
+ * axis and are stored as bare Class records, so a pin is dropped automatically
+ * when one is moved out of a ring.
+ */
+function setPin(day: DayPlan, classNum: number, pinnedStart: string | undefined): DayPlan {
+  return {
+    ...day,
+    rings: day.rings.map(r => ({
+      ...r,
+      slots: (r.slots ?? []).map(s =>
+        s.class.number === classNum ? { ...s, pinnedStart } : s
+      ),
+    })),
+  }
+}
+
 /** Reposition a ring's lunch break to the boundary nearest the drop time. */
 function applyLunchMove(day: DayPlan, ringNum: number, mins: number, dayStartMins: number): DayPlan {
   return {
@@ -175,6 +196,49 @@ const collisionStrategy: CollisionDetection = args => {
   return hits.length > 0 ? hits : rectIntersection(args)
 }
 
+/** Horizontal distance between adjacent ring columns, measured live because
+ *  column widths flex with the ring count. */
+function columnPitch(): number {
+  const bodies = document.querySelectorAll('[data-ring-body]')
+  if (bodies.length < 2) return 240
+  const a = bodies[0].getBoundingClientRect()
+  const b = bodies[1].getBoundingClientRect()
+  return Math.abs(b.left - a.left) || 240
+}
+
+/**
+ * Keyboard drag movement for the ring board.
+ *
+ * sortableKeyboardCoordinates resolves neighbours through SortableContext, which
+ * ring cards are no longer in — they are absolutely positioned by time. Since
+ * resolveDropTarget is already purely positional, moving the drag point is all
+ * that is needed: one tick interval vertically, one column horizontally.
+ */
+const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, { currentCoordinates }) => {
+  const dy = TICK_MINS * PX_PER_MIN
+
+  switch (event.code) {
+    case 'ArrowDown':
+      event.preventDefault()
+      return { ...currentCoordinates, y: currentCoordinates.y + dy }
+    case 'ArrowUp':
+      event.preventDefault()
+      return { ...currentCoordinates, y: currentCoordinates.y - dy }
+    case 'ArrowRight':
+      event.preventDefault()
+      return { ...currentCoordinates, x: currentCoordinates.x + columnPitch() }
+    case 'ArrowLeft':
+      event.preventDefault()
+      return { ...currentCoordinates, x: currentCoordinates.x - columnPitch() }
+  }
+  return undefined
+}
+
+// How long the pointer must settle before the scan engages. Long enough that
+// crossing the board on the way to grab a card never triggers it, short enough
+// that deliberately resting at a time doesn't feel like waiting.
+const SCAN_DWELL_MS = 400
+
 // ---- component --------------------------------------------------------------
 
 const HEIGHT_COLORS: Record<string, string> = {
@@ -191,16 +255,24 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   const [activeSlot, setActiveSlot] = useState<ClassSlot | null>(null)
   const [activeLunchBreak, setActiveLunchBreak] = useState(false)
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
+  const [scanMins, setScanMins] = useState<number | null>(null)
   const [editingRing, setEditingRing] = useState<Ring | null>(null)
+  const boardRef = useRef<HTMLDivElement>(null)
+  const dwellRef = useRef<number | null>(null)
 
   // Sync when parent updates (but not mid-drag)
   useEffect(() => {
     if (activeId === null && !activeLunchBreak) setCurrentDay(day)
   }, [day, activeId, activeLunchBreak])
 
+  // Mirrors currentDay for deferred actions — an Undo can fire minutes after the
+  // toast appeared, by which time the closure's captured day is long stale.
+  const dayRef = useRef(currentDay)
+  useEffect(() => { dayRef.current = currentDay }, [currentDay])
+
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
-    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+    useSensor(KeyboardSensor, { coordinateGetter: boardKeyboardCoordinates }),
   )
 
   const bounds = useMemo(
@@ -209,6 +281,43 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   )
 
   const totalClashes = currentDay.clashes?.length ?? 0
+
+  function endScan() {
+    if (dwellRef.current !== null) window.clearTimeout(dwellRef.current)
+    dwellRef.current = null
+    setScanMins(null)
+  }
+
+  useEffect(() => () => {
+    if (dwellRef.current !== null) window.clearTimeout(dwellRef.current)
+  }, [])
+
+  /**
+   * Track the pointer as a time, so the board can answer "what is running at
+   * 11:30" across every ring at once. Measured against the board's own scroll
+   * box, offset past the sticky ring headers to reach the timeline body.
+   *
+   * Nothing shows until the pointer has been still for SCAN_DWELL_MS. Following
+   * the pointer live put a line under the cursor during every approach to a card,
+   * which read as clutter in the way rather than as an answer to a question.
+   */
+  function handleBoardPointerMove(e: React.PointerEvent<HTMLDivElement>) {
+    const board = boardRef.current
+    if (!board || activeId !== null || activeLunchBreak) return
+
+    const rect = board.getBoundingClientRect()
+    const bodyY = e.clientY - rect.top + board.scrollTop - RING_HEADER_PX
+    const mins = Math.round(offsetToMins(bodyY, bounds.startMins))
+
+    if (bodyY < 0 || mins > bounds.endMins) {
+      endScan()
+      return
+    }
+
+    setScanMins(null)
+    if (dwellRef.current !== null) window.clearTimeout(dwellRef.current)
+    dwellRef.current = window.setTimeout(() => setScanMins(mins), SCAN_DWELL_MS)
+  }
 
   /**
    * Resolve a drag position to a container + insertion index.
@@ -266,6 +375,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       setActiveLunchBreak(false)
     }
     setDropTarget(null)
+    endScan()
   }
 
   function handleDragOver(event: DragOverEvent) {
@@ -298,7 +408,29 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       if (target.containerId !== fromId || target.mins === null) return
       next = applyLunchMove(currentDay, ringNumFromLunchId(activeIdStr), target.mins, bounds.startMins)
     } else {
-      next = applyMove(currentDay, Number(event.active.id), fromId, target.containerId, target.index)
+      const activeNum = Number(event.active.id)
+
+      // For unassigned, target.index is a *display* index into the rendered
+      // list, which still contains the dragged card. applyMove removes before
+      // it inserts, so a downward move within the column needs one taken off.
+      // Ring targets need no adjustment: timeToInsertIndex already excludes the
+      // dragged slot, so its index is a model index already.
+      let index = target.index
+      if (target.containerId === 'unassigned' && fromId === 'unassigned') {
+        const origIdx = (currentDay.unassigned ?? []).findIndex(c => c.number === activeNum)
+        if (origIdx !== -1 && origIdx < index) index -= 1
+      }
+
+      const wasPinned = Boolean(findActiveSlot(currentDay, activeNum)?.pinnedStart)
+      next = applyMove(currentDay, activeNum, fromId, target.containerId, index)
+
+      // Dragging a pinned class moves its pin to where it was dropped, rather
+      // than releasing it back to sequence timing. It is still reordered to the
+      // matching index, so array order stays consistent with clock order — the
+      // gap calculation pairs each class with its array neighbour.
+      if (wasPinned && target.containerId.startsWith('ring-') && target.mins !== null) {
+        next = setPin(next, activeNum, formatMins(target.mins))
+      }
     }
 
     const updated = recalculateDayPlan(next, timing)
@@ -333,6 +465,74 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     onDayChange(next)
   }
 
+  /**
+   * Pin a class at the time it currently runs, or release it. Pinning is
+   * deliberately a no-op on the board — it freezes the class where it already
+   * is, so the act of pinning never moves anything.
+   */
+  function togglePin(ringNumber: number, classNumber: number) {
+    const ring = currentDay.rings.find(r => r.number === ringNumber)
+    const slot = (ring?.slots ?? []).find(s => s.class.number === classNumber)
+    if (!slot) return
+
+    const next = setPin(currentDay, classNumber, slot.pinnedStart ? undefined : slot.startTime)
+    const updated = recalculateDayPlan(next, timing)
+    setCurrentDay(updated)
+    onDayChange(updated)
+  }
+
+  /**
+   * Remove a ring from this day, returning its classes to Unassigned rather than
+   * discarding them — a ring can hold most of a day's running, and there is no
+   * other way to get those classes back.
+   */
+  function deleteRing(ring: Ring) {
+    const index = currentDay.rings.findIndex(r => r.number === ring.number)
+    if (index === -1) return
+
+    const classes = (ring.slots ?? []).map(s => s.class)
+    const next = recalculateDayPlan({
+      ...currentDay,
+      rings: currentDay.rings.filter(r => r.number !== ring.number),
+      unassigned: [...(currentDay.unassigned ?? []), ...classes],
+    }, timing)
+
+    setCurrentDay(next)
+    onDayChange(next)
+
+    toast(`${ring.name} deleted`, {
+      duration: 8000,
+      description: classes.length > 0
+        ? `${classes.length} class${classes.length !== 1 ? 'es' : ''} moved to Unassigned`
+        : undefined,
+      action: { label: 'Undo', onClick: () => restoreRing(ring, index) },
+    })
+  }
+
+  function restoreRing(ring: Ring, index: number) {
+    const day = dayRef.current
+
+    // Any of the ring's classes that have since been placed elsewhere stay where
+    // they are now, so undo can never duplicate a class into two rings.
+    const placed = new Set(
+      day.rings.flatMap(r => (r.slots ?? []).map(s => s.class.number)),
+    )
+    const slots = (ring.slots ?? []).filter(s => !placed.has(s.class.number))
+    const restoredNums = new Set(slots.map(s => s.class.number))
+
+    const rings = [...day.rings]
+    rings.splice(Math.min(index, rings.length), 0, { ...ring, slots })
+
+    const restored = recalculateDayPlan({
+      ...day,
+      rings,
+      unassigned: (day.unassigned ?? []).filter(c => !restoredNums.has(c.number)),
+    }, timing)
+
+    setCurrentDay(restored)
+    onDayChange(restored)
+  }
+
   function dismissLunch(ring: Ring) {
     saveRing({ ...ring, lunchBreakEnabled: false, lunchBreakPosition: undefined })
     toast('Lunch break removed', {
@@ -345,6 +545,10 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   }
 
   return (
+    // The app-wide provider opens tooltips instantly, which on a dense board
+    // would fire under the cursor constantly and fight the scan dwell. A nested
+    // provider overrides the delay for everything inside the board.
+    <TooltipProvider delay={SCAN_DWELL_MS + 200}>
     <DndContext
       sensors={sensors}
       collisionDetection={collisionStrategy}
@@ -353,7 +557,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       onDragEnd={handleDragEnd}
     >
       {/* Stats bar */}
-      <div className="flex items-center gap-6 text-sm text-muted-foreground">
+      <div className="flex items-center gap-6 text-sm text-muted-foreground shrink-0">
         <span>{currentDay.rings.length} ring{currentDay.rings.length !== 1 ? 's' : ''}</span>
         <span>
           {currentDay.rings.reduce((n, r) => n + (r.slots ?? []).length, 0)} classes
@@ -369,18 +573,33 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         )}
       </div>
 
-      {/* Scroll viewport → inner flex row */}
-      <div className="overflow-x-auto pb-4 mt-4">
-        <div className="flex gap-4 items-start w-max min-w-full">
-          <UnassignedColumn
-            classes={currentDay.unassigned ?? []}
-            dropIndex={dropTarget?.containerId === 'unassigned' ? dropTarget.index : null}
-            onClassesChange={unassigned => onDayChange({ ...currentDay, unassigned })}
-          />
+      {/* The board is its own scroll viewport in both axes, which is what lets
+          the time gutter stick left and the ring headers stick top. Page-level
+          scrolling would leave them anchored to a box that never scrolls. */}
+      <div
+        ref={boardRef}
+        onPointerMove={handleBoardPointerMove}
+        onPointerLeave={endScan}
+        // Pressing is the start of a drag, not a scan — drop the line straight
+        // away rather than waiting for dnd-kit's 6px activation threshold.
+        onPointerDown={endScan}
+        className="flex-1 min-h-0 overflow-auto pb-4 mt-4"
+      >
+        <div className="flex gap-4 items-start min-w-full">
+          {/* Left rail: Unassigned and the time gutter pinned together as one
+              sticky unit. Sticking them separately would leave the flex gap
+              between them transparent, and ring cards would scroll through the
+              seam. z-40 keeps the rail above the ring headers' own z-20. */}
+          <div className="sticky left-0 z-40 flex gap-4 bg-background">
+            <UnassignedColumn
+              classes={currentDay.unassigned ?? []}
+              dropIndex={dropTarget?.containerId === 'unassigned' ? dropTarget.index : null}
+              onClassesChange={unassigned => onDayChange({ ...currentDay, unassigned })}
+            />
+            <TimeAxis bounds={bounds} scanMins={scanMins} />
+          </div>
 
-          <TimeAxis bounds={bounds} />
-
-          {currentDay.rings.map((ring, i) => (
+          {currentDay.rings.map((ring) => (
             <RingColumn
               key={ring.number}
               ring={ring}
@@ -390,21 +609,15 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
               dropAtMins={
                 dropTarget?.containerId === `ring-${ring.number}` ? dropTarget.mins : null
               }
-              onRingChange={updated => {
-                const rings = [...currentDay.rings]
-                rings[i] = updated
-                onDayChange({ ...currentDay, rings })
-              }}
+              scanMins={scanMins}
               onEditRing={setEditingRing}
               onDismissLunch={dismissLunch}
+              onTogglePin={togglePin}
             />
           ))}
 
-          {/* Add ring button */}
-          <div
-            className="min-w-[220px] flex-shrink-0 w-56 flex items-start"
-            style={{ paddingTop: RING_HEADER_PX - 72 }}
-          >
+          {/* Add ring button — aligned with the ring headers' top padding */}
+          <div className="flex-shrink-0 w-40 flex items-start sticky top-0">
             <Button
               variant="outline"
               className="w-full gap-2 border-dashed text-muted-foreground"
@@ -442,9 +655,11 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         ring={editingRing}
         timing={timing}
         onSave={saveRing}
+        onDelete={deleteRing}
         onClose={() => setEditingRing(null)}
       />
 
     </DndContext>
+    </TooltipProvider>
   )
 }

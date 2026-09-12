@@ -1,10 +1,16 @@
 import type { ClassSlot, Ring, TimingConfig } from '../types'
 import { toMins, toHHMM } from './timing'
 
-// Vertical scale for the ring board. A busy day runs ~9h (540 min) which lands
-// the board at ~1300px — long enough to scroll comfortably, short enough that a
-// typical 20-entry Agility class (30 min) still gets a full-height card.
-export const PX_PER_MIN = 2.4
+// Vertical scale for the ring board. Card heights are true to duration, so this
+// is the only dial trading card legibility against board height. Measured over
+// the sample shows, class durations run 3–62 min (p25 13, median 20, p90 44).
+//
+// 3 px/min is the middle setting: a busy 9h day lands the board at ~1670px, and
+// classes of 13 min or longer — three quarters of them — keep their start and
+// end times on the card. Height and grade, the two fields a clash actually turns
+// on, are carried on the first line at every density, so the shortest cards stay
+// decision-ready even when everything else has dropped away.
+export const PX_PER_MIN = 3.0
 
 // Drop positions snap to this. The stored model has no per-class time — snapping
 // only sharpens the drop indicator before it is resolved to an insertion index.
@@ -13,17 +19,28 @@ export const SNAP_MINS = 5
 // Gridline / label interval on the shared axis.
 export const TICK_MINS = 30
 
-// Cards shorter than their true duration would collapse to a few pixels; clamp
-// so a 3-minute class stays grabbable.
-export const MIN_CARD_PX = 20
+// Narrowest a board column gets. Ring columns flex and use this as their floor;
+// the Unassigned column is fixed at it, so the sticky left rail stays as narrow
+// as possible and still lines up with the rings beside it.
+export const COLUMN_MIN_PX = 170
+
+// Floor guard, not a minimum size: card heights are true to duration, so a short
+// class is *meant* to look short. This only stops a zero-entry class collapsing
+// to a zero-height element that can't be seen or dragged back out.
+export const CARD_FLOOR_PX = 2
 
 // Breathing room below the last class so a drop at the end of the day has a target.
 export const BOARD_PAD_PX = 48
 
-// Vertical space from the top of a ring Card to the top of its timeline body.
+// Vertical space from the top of a ring column to the top of its timeline body.
 // Applied as an inline height to both the ring header and the gutter spacer so
 // the axis lines up with every column without measuring the DOM.
-export const RING_HEADER_PX = 88
+//
+// Sized for three rows — name, judge, and a runs/start data row — with the data
+// row bottom-pinned so it lands at the same height in every column. The header
+// is sticky, so every pixel here is spent permanently out of the board viewport;
+// this is the smallest height that gives the three rows room to breathe.
+export const RING_HEADER_PX = 108
 
 const DAY_MINS = 24 * 60
 
@@ -56,11 +73,24 @@ export function timeToOffset(time: string, dayStartMins: number, pxPerMin = PX_P
   return minsToOffset(unwrapMins(time, dayStartMins), dayStartMins, pxPerMin)
 }
 
-/** Pixel height of a time range, floored at MIN_CARD_PX so short classes stay usable. */
+/** Pixel height of a time range — true to duration, floored only at CARD_FLOOR_PX. */
 export function durationToHeight(start: string, end: string, pxPerMin = PX_PER_MIN): number {
   let mins = toMins(end) - toMins(start)
   if (mins < 0) mins += DAY_MINS
-  return Math.max(MIN_CARD_PX, mins * pxPerMin)
+  return Math.max(CARD_FLOOR_PX, mins * pxPerMin)
+}
+
+/**
+ * Whether a slot is genuinely running at `mins`.
+ *
+ * Read from the slot's own times rather than from its rendered geometry, so the
+ * answer stays correct regardless of how few pixels tall the card is.
+ */
+export function isRunningAt(slot: ClassSlot, mins: number, dayStartMins: number): boolean {
+  if (!slot.startTime || !slot.endTime) return false
+  const start = unwrapMins(slot.startTime, dayStartMins)
+  const end = unwrapMins(slot.endTime, dayStartMins)
+  return mins >= start && mins < end
 }
 
 /** Inverse of timeToOffset — the time at a pixel offset from the top of the board. */

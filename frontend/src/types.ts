@@ -17,6 +17,15 @@ export interface ClassSlot {
   endTime: string
   gapMins: number
   lunchBreakAfter?: boolean
+
+  // Authored: holds this class at a wall-clock time instead of letting it drift
+  // with the sequence. Everything after it flows on from the pin.
+  pinnedStart?: string
+
+  // Derived: minutes by which a pin cuts into the preceding class and its walk
+  // /change gap. Set only when the pin asks for something unrunnable — the pin
+  // is still honoured, so the plan shows the conflict rather than hiding it.
+  pinOverrunMins?: number
 }
 
 export interface Ring {

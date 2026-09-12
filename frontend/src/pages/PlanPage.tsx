@@ -128,9 +128,12 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   const savePlan = () => requireAccount(doSave)
 
   return (
-    <div className="min-h-screen bg-background flex flex-col">
+    // h-screen rather than min-h-screen: the board below scrolls internally, so
+    // the page itself must not. That bounded height is what gives the ring
+    // headers and time gutter something to stick to.
+    <div className="h-screen bg-background flex flex-col overflow-hidden">
       {/* Header */}
-      <header className="border-b bg-background/95 backdrop-blur sticky top-0 z-10">
+      <header className="border-b bg-background/95 backdrop-blur z-10 shrink-0">
         <div className="max-w-screen-2xl mx-auto px-6 py-3 flex items-center gap-4">
           <div>
             <h1 className="text-lg font-semibold tracking-tight">
@@ -160,7 +163,7 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
               <Save size={14} />
               {saving ? 'Saving…' : savedPlanId ? 'Save' : 'Save plan'}
             </Button>
-            <Button  onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
+            <Button  variant="outline" onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
               <Download size={14} />
               {exporting ? 'Exporting…' : 'Export'}
             </Button>
@@ -168,13 +171,15 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
         </div>
       </header>
 
-      {/* Day tabs */}
-      <main className="flex-1 mx-auto w-full px-6 py-6 overflow-x-hidden">
+      {/* Day tabs. No overflow-x-hidden here: CSS promotes the other axis from
+          visible to auto, which would silently make this the vertical scroller
+          and strand every sticky element inside the board. */}
+      <main className="flex-1 min-h-0 mx-auto w-full px-6 py-6 flex flex-col">
         {plan.dayPlans.length === 0 ? (
           <div className="text-center text-muted-foreground py-24">No day plans found in this file.</div>
         ) : (
-          <Tabs defaultValue={plan.dayPlans[0].date}>
-            <TabsList className="mb-6">
+          <Tabs defaultValue={plan.dayPlans[0].date} className="flex-1 min-h-0">
+            <TabsList className="mb-6 shrink-0">
               {plan.dayPlans.map((day) => (
                 <TabsTrigger key={day.date} value={day.date} className="relative">
                   {day.date}
@@ -188,7 +193,7 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
             </TabsList>
 
             {plan.dayPlans.map((day, i) => (
-              <TabsContent key={day.date} value={day.date} className="min-w-0">
+              <TabsContent key={day.date} value={day.date} className="min-w-0 min-h-0 flex flex-col">
                 <DayPlanView
                   day={day}
                   timing={plan.timing}

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Trash2 } from 'lucide-react'
 import {
   Dialog,
   DialogContent,
@@ -16,10 +17,11 @@ interface Props {
   ring: Ring | null
   timing: TimingConfig
   onSave: (updated: Ring) => void
+  onDelete: (ring: Ring) => void
   onClose: () => void
 }
 
-export default function RingEditDialog({ ring, timing, onSave, onClose }: Props) {
+export default function RingEditDialog({ ring, timing, onSave, onDelete, onClose }: Props) {
   const [judge, setJudge] = useState('')
   const [startTime, setStartTime] = useState('')
   const [name, setName] = useState('')
@@ -39,6 +41,14 @@ export default function RingEditDialog({ ring, timing, onSave, onClose }: Props)
     onSave({ ...ring, name, judge, startTime, lunchBreakEnabled })
     onClose()
   }
+
+  function handleDelete() {
+    if (!ring) return
+    onDelete(ring)
+    onClose()
+  }
+
+  const classCount = (ring?.slots ?? []).length
 
   return (
     <Dialog open={ring !== null} onOpenChange={open => { if (!open) onClose() }}>
@@ -71,7 +81,22 @@ export default function RingEditDialog({ ring, timing, onSave, onClose }: Props)
           )}
         </FieldGroup>
 
+        {classCount > 0 && (
+          <p className="text-xs text-muted-foreground">
+            Deleting this ring returns its {classCount} class{classCount !== 1 ? 'es' : ''} to
+            Unassigned, so nothing is lost from the day.
+          </p>
+        )}
+
         <DialogFooter>
+          <Button
+            variant="ghost"
+            onClick={handleDelete}
+            className="mr-auto gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          >
+            <Trash2 size={14} />
+            Delete ring
+          </Button>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
           <Button onClick={handleSave}>Save</Button>
         </DialogFooter>

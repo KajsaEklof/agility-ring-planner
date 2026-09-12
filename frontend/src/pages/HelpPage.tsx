@@ -1,14 +1,168 @@
-export default function HelpPage() {
+import {
+  Accordion,
+  AccordionItem,
+  AccordionTrigger,
+  AccordionContent,
+} from '@/components/ui/accordion'
 
+const SUPPORT_EMAIL = 'info@agilityringplanner.com'
+
+const FAQS: { id: string; question: string; answer: React.ReactNode }[] = [
+  {
+    id: 'gaps',
+    question: 'Why are there gaps between the classes?',
+    answer: (
+      <>
+        <p>
+          Every class needs time for handlers to walk the course before the first dog runs.
+          If the next class uses a different course, there is extra time on top to rebuild it.
+        </p>
+        <p>
+          Two classes that share a course — same type and the same grade range — only need the
+          walk, so the rebuild time is left out. You can change both figures under{' '}
+          <strong>Show settings</strong>.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'move-anywhere',
+    question: "Why can't I move a class to any time I'd like?",
+    answer: (
+      <>
+        <p>
+          Start times are worked out rather than typed in. Each class takes its number of entries
+          multiplied by the seconds per dog, and the walk and course-change gaps are added between
+          them. Dragging a class changes the <strong>running order</strong>, and the times follow
+          from there.
+        </p>
+        <p>
+          This is what keeps a plan runnable — you can't accidentally start a class before the
+          previous one has finished. If you need a class to begin at a particular time, pin it.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'pinning',
+    question: 'What does pinning a class do?',
+    answer: (
+      <>
+        <p>
+          A pin holds a class at a fixed time, so it stays put no matter what moves around it.
+          Everything after it in the ring flows on from the pin. Use it for a class that has to
+          start at a set time, or to hold a gap open for a prizegiving or a course build.
+        </p>
+        <p>
+          Hover a class and click the pin icon to fix it where it currently runs. Dragging a pinned
+          class moves its pin. Pin a class later than it would naturally run and the ring simply
+          waits; pin it earlier than the class before it can finish and the card turns red, so you
+          can see the conflict and decide what to move.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'lunch',
+    question: 'Can I change the lunch break for one ring only?',
+    answer: (
+      <>
+        <p>
+          Yes. Each ring gets its own break, placed at the class boundary closest to 1pm. Drag the
+          lunch block up or down to move it, or click the × to take it out of that ring — the other
+          rings keep theirs.
+        </p>
+        <p>
+          To bring a break back, open the ring's options menu and tick{' '}
+          <strong>Include lunch break</strong>. The length applies to every ring and is set under{' '}
+          <strong>Show settings</strong>.
+        </p>
+        <p>
+          Handlers walk the next course during the break, so the walk time afterwards isn't charged
+          twice. A course change after lunch is still added.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'save',
+    question: 'How do I save my plan?',
+    answer: (
+      <p>
+        Click <strong>Save plan</strong> at the top of the planner. You'll need an account, and
+        you'll be prompted to create one if you don't have one yet. Saving again overwrites the
+        same plan rather than creating a second copy.
+      </p>
+    ),
+  },
+  {
+    id: 'export',
+    question: 'How do I export my plan?',
+    answer: (
+      <p>
+        Click <strong>Export</strong> at the top of the planner to download an .xlsx file. Your plan
+        is saved first, then exported in the same format Agility Plaza produced, so it can go
+        straight back in. Exporting is available to beta accounts.
+      </p>
+    ),
+  },
+  {
+    id: 'sharing',
+    question: 'How can I share my ring plan with others?',
+    answer: (
+      <p>
+        Sharing inside the app isn't available yet. For now, export your plan and send the file on.
+        It's something we're working towards — if it would make a difference to you, tell us at{' '}
+        <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a> and it'll help us prioritise it.
+      </p>
+    ),
+  },
+  {
+    id: 'empty-class',
+    question: 'Why is there an empty class in my ring plan?',
+    answer: (
+      <p>
+        A class whose entry count was blank, or wasn't a number, in the imported sheet comes through
+        with zero entries. Zero dogs means zero minutes of running, and a class card's height
+        matches how long it takes — so it appears as a thin sliver with no room for text. Hover it
+        to see which class it is. Correct the entry count in Agility Plaza and import the file
+        again.
+      </p>
+    ),
+  },
+  {
+    id: 'suggestions',
+    question: 'How can I suggest a new feature or an improvement?',
+    answer: (
+      <p>
+        Email <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a>. We build this around what
+        show managers actually run into, so specifics about your show and what slowed you down are
+        genuinely useful.
+      </p>
+    ),
+  },
+]
+
+export default function HelpPage() {
   return (
     <div className="max-w-screen-sm mx-auto px-6 py-3">
-      <h1 className="text-lg font-semibold tracking-tight mb-4">Help</h1>
-      <div>
-        Need a hand? Email us at{' '}
-        <a href="mailto:info@agilityringplanner.com" className="underline">
-          info@agilityringplanner.com
+      <h1 className="text-lg font-semibold tracking-tight">Help</h1>
+      <p className="mt-2 text-sm text-muted-foreground">
+        Answers to the questions we're asked most. Need a hand with something else? Email us at{' '}
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
+          {SUPPORT_EMAIL}
         </a>
-      </div>
+        .
+      </p>
+
+      <Accordion className="mt-6">
+        {FAQS.map(faq => (
+          <AccordionItem key={faq.id} value={faq.id}>
+            <AccordionTrigger>{faq.question}</AccordionTrigger>
+            <AccordionContent>{faq.answer}</AccordionContent>
+          </AccordionItem>
+        ))}
+      </Accordion>
     </div>
   )
 }

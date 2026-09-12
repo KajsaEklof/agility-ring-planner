@@ -1,20 +1,23 @@
-import { axisTicks, minsToOffset, RING_HEADER_PX, type DayBounds } from '../lib/timeAxis'
+import { axisTicks, formatMins, minsToOffset, RING_HEADER_PX, type DayBounds } from '../lib/timeAxis'
 
 interface Props {
   bounds: DayBounds
+  /** Time the scan has settled on, or null when idle. */
+  scanMins: number | null
 }
 
 /**
- * Shared time gutter down the left edge of the ring board. Sticky horizontally
- * so it stays put while the ring columns scroll sideways; the spacer matches
- * RING_HEADER_PX so tick N lines up with tick N in every ring body.
+ * Shared time gutter down the left edge of the ring board. Horizontal stickiness
+ * belongs to the left rail that wraps this and the Unassigned column; the spacer
+ * matches RING_HEADER_PX so tick N lines up with tick N in every ring body.
  */
-export default function TimeAxis({ bounds }: Props) {
+export default function TimeAxis({ bounds, scanMins }: Props) {
   const ticks = axisTicks(bounds)
 
   return (
-    <div className="sticky left-0 z-20 flex-shrink-0 w-12 bg-background">
-      <div style={{ height: RING_HEADER_PX }} />
+    <div className="flex-shrink-0 w-14 bg-background">
+      {/* Matches the ring headers' own sticky offset so the two never separate */}
+      <div className="sticky top-0 z-10" style={{ height: RING_HEADER_PX }} />
       <div className="relative" style={{ height: bounds.heightPx }}>
         {ticks.map(tick => (
           <div
@@ -28,6 +31,15 @@ export default function TimeAxis({ bounds }: Props) {
             </span>
           </div>
         ))}
+
+        {scanMins !== null && (
+          <div
+            className="absolute right-1 -translate-y-1/2 z-10 px-1 rounded bg-primary text-primary-foreground font-mono tabular-nums text-[10px] leading-tight"
+            style={{ top: minsToOffset(scanMins, bounds.startMins) }}
+          >
+            {formatMins(scanMins)}
+          </div>
+        )}
       </div>
     </div>
   )

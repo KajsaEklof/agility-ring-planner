@@ -3,6 +3,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { COLUMN_MIN_PX } from '../lib/timeAxis'
 import type { Class } from '../types'
 
 function UnassignedCard({ cls }: { cls: Class }) {
@@ -51,9 +52,19 @@ export default function UnassignedColumn({ classes, dropIndex }: Props) {
   const items = classes ?? []
   const { setNodeRef, isOver } = useDroppable({ id: 'unassigned' })
 
+  // Sticky to the top of the board viewport: ring columns run ~1700px, so a
+  // fixed position here would leave the drop target a full board-length drag
+  // away whenever you are working late in the day. Horizontal pinning is handled
+  // by the left rail in DayPlanView, so this stays reachable at any scroll.
   return (
-    <div className="min-w-[220px] flex-shrink-0 w-56">
-      <Card className="border-dashed">
+    <div
+      className="sticky top-0 self-start flex-shrink-0"
+      style={{ width: COLUMN_MIN_PX }}
+    >
+      {/* A real border rather than Card's default ring: a ring is an outset
+          box-shadow, and this column sits flush against the scroll container's
+          top-left origin, so overflow clips the 1px that falls outside. */}
+      <Card className="border border-dashed border-border ring-0">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm text-muted-foreground">Unassigned</h3>

@@ -75,7 +75,7 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   }, [])
 
   return (
-    <div className="min-h-screen bg-background flex items-center justify-center p-6">
+    <div className="min-h-screen bg-background flex justify-center p-6">
       <div className="w-full max-w-lg space-y-4">
 
         <Card>
