@@ -133,6 +133,11 @@ func main() {
 	// API endpoints — import is fully public (no user data stored)
 	mux.HandleFunc("/api/import", handleImport)
 
+	// Auto-ordering. Stateless (see optimise.go) and gated inside the handler
+	// rather than by middleware, because free users get the headline number
+	// while only Pro sees the orderings.
+	mux.Handle("POST /api/optimise", requireAuth(http.HandlerFunc(handleOptimise)))
+
 	// Plan persistence (auth-protected, proxies to Supabase PostgREST)
 	mux.Handle("GET /api/plans", requireAuth(http.HandlerFunc(handleListPlans)))
 	mux.Handle("POST /api/plans", requireAuth(blockAnonymous("create an account to create a plan")(http.HandlerFunc(handleCreatePlan))))

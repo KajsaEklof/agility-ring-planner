@@ -29,7 +29,7 @@ function UnassignedCard({ cls }: { cls: Class }) {
       </div>
       {cls.grades && cls.grades.length > 0 && (
         <div className="mt-0.5">
-          {cls.format}{cls.grades[0]}–{cls.grades[cls.grades.length - 1]}
+          {cls.gradePrefix ?? cls.format}{cls.grades[0]}–{cls.grades[cls.grades.length - 1]}
           <span className="ml-1">· {cls.entries} entries</span>
         </div>
       )}

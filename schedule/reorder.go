@@ -1,0 +1,1021 @@
+package schedule
+
+import (
+	"math/rand"
+	"sort"
+	"time"
+)
+
+// ============================================================================
+// Reorder-only optimisation
+//
+// Ring membership is frozen. The only freedoms are the order of course blocks
+// within a ring, and whether each block runs its heights forward or reversed
+// (the "snaking" in docs/CONTEXT.md). Because blocks are atomic, a ring with b
+// blocks has exactly b-1 course changes whatever the order, so ring duration —
+// and therefore finish time and entry balance — is invariant. Only clash
+// overlap and competitor day-span are on the table.
+//
+// Rings are coupled: reordering ring i changes its clashes against every other
+// ring. The solve is block coordinate descent — each ring is solved EXACTLY
+// (exhaustively over its candidate set) while the others are held fixed, and
+// sweeps repeat until no ring wants to move.
+// ============================================================================
+
+// ReorderOptions tunes the solve. Zero value gives sensible defaults.
+type ReorderOptions struct {
+	// MaxSweeps caps coordinate-descent passes over the rings. 0 → 20.
+	MaxSweeps int
+
+	// FrozenRings holds ring numbers that must not be touched. Note that a
+	// re-solve with rings frozen descends from the manager's current order for
+	// the rest, not from the previous proposal, so it can land on a different
+	// (and worse) plan — warm-start from that proposal before exposing this in
+	// the UI again.
+	FrozenRings map[int]bool
+
+	// DaySpanBucketMins quantises the day-span tie-break so that only material
+	// improvements outrank "change as little as possible". 0 → 30.
+	DaySpanBucketMins int
+
+	// CandidateCap is the largest exhaustive candidate set to enumerate for one
+	// ring. Above it the ring falls back to a local neighbourhood and the solve
+	// is no longer exact for that ring. 0 → 300000.
+	CandidateCap int
+
+	// ClashCountWeight prices one clashing pair, in minutes, so that the cost
+	// trades day-span against the number of clashes rather than against clash
+	// minutes. Minutes are only a proxy — shaving a clash from 12 overlapping
+	// minutes to 8 helps nobody, but under a minutes-only cost it will still be
+	// bought with day-span. 0 (default) leaves the cost on minutes alone.
+	ClashCountWeight float64
+
+	// DaySpanWeight blends competitor day-span into the primary objective:
+	//
+	//	cost = ClashCountWeight × clashes + clashMinutes + DaySpanWeight × daySpanMinutes
+	//
+	// 0 (the default) leaves day-span as a pure tie-break, which in practice
+	// almost never fires because exact ties in clash-minutes are rare. Raising it
+	// lets the solve trade clash minutes for a shorter competitor day.
+	DaySpanWeight float64
+
+	// Restarts is how many randomised restarts to run in addition to the descent
+	// from the manager's existing order, keeping the cheapest result. 0 → 8;
+	// negative → none, which makes the solve a single descent.
+	Restarts int
+
+	// ClashCountFirst makes the number of clashing pairs the strict primary
+	// objective, with cost (above) only breaking ties beneath it. Minimising
+	// minutes rather than count over-constrains — going from 12 clash-minutes to
+	// 8 is worth nothing when both are one clash, but it costs day-span to buy.
+	// A step function needs no gradient here because the per-ring solve is
+	// exhaustive rather than a local search.
+	ClashCountFirst bool
+}
+
+func (o ReorderOptions) maxSweeps() int {
+	if o.MaxSweeps <= 0 {
+		return 20
+	}
+	return o.MaxSweeps
+}
+
+func (o ReorderOptions) daySpanBucket() float64 {
+	if o.DaySpanBucketMins <= 0 {
+		return 30
+	}
+	return float64(o.DaySpanBucketMins)
+}
+
+func (o ReorderOptions) restarts() int {
+	if o.Restarts < 0 {
+		return 0
+	}
+	if o.Restarts == 0 {
+		return 8
+	}
+	return o.Restarts
+}
+
+func (o ReorderOptions) candidateCap() int {
+	if o.CandidateCap <= 0 {
+		return 300000
+	}
+	return o.CandidateCap
+}
+
+// RingReorder is one ring's part of the proposal — enough for the read-only
+// diff the manager sees before applying the proposal whole.
+type RingReorder struct {
+	RingNumber int    `json:"ringNumber"`
+	Changed    bool   `json:"changed"`
+	Frozen     bool   `json:"frozen"`
+	Exact      bool   `json:"exact"`  // false when the candidate cap forced a heuristic
+	Before     []int  `json:"before"` // class numbers, original order
+	After      []int  `json:"after"`  // class numbers, proposed order
+	BlockCount int    `json:"blockCount"`
+	Candidates int    `json:"candidates"`
+	Note       string `json:"note,omitempty"`
+}
+
+// UnavoidableClash is a clash that survived the solve together with the reason
+// it cannot be reordered away. "Unavoidable" is proved per-ring: no position in
+// the named ring's candidate set avoids the other class at its current time.
+type UnavoidableClash struct {
+	Clash
+	Reason string `json:"reason"`
+}
+
+// ReorderResult reports what the solve achieved.
+type ReorderResult struct {
+	ClashesBefore      int                `json:"clashesBefore"`
+	ClashesAfter       int                `json:"clashesAfter"`
+	ClashMinutesBefore float64            `json:"clashMinutesBefore"`
+	ClashMinutesAfter  float64            `json:"clashMinutesAfter"`
+	DaySpanBefore      float64            `json:"daySpanBefore"`
+	DaySpanAfter       float64            `json:"daySpanAfter"`
+	Sweeps             int                `json:"sweeps"`
+	Rings              []RingReorder      `json:"rings"`
+	Unavoidable        []UnavoidableClash `json:"unavoidable"`
+
+	// FinishBefore/FinishAfter exist to check the invariance claim rather than
+	// to be displayed. They should be equal; if they are not, the input ring had
+	// a course block split across non-adjacent positions and grouping it changed
+	// the course-change count.
+	FinishBefore string `json:"finishBefore"`
+	FinishAfter  string `json:"finishAfter"`
+}
+
+// ============================================================================
+// Blocks within a ring
+// ============================================================================
+
+// ringBlocks groups a ring's classes into course blocks in first-appearance
+// order. Open (Anysize) classes each become their own singleton block, kept at
+// the position they appear, since each is a one-off course.
+//
+// Note this GROUPS: if the imported ring had two classes of one course sitting
+// apart, they become adjacent, which removes a course change. That is the one
+// way the solve can alter a ring's duration.
+func ringBlocks(ring *Ring) []*CourseBlock {
+	byKey := make(map[string]*CourseBlock)
+	out := make([]*CourseBlock, 0, len(ring.Slots))
+
+	for _, s := range ring.Slots {
+		c := s.Class
+		if c.IsOpen() {
+			out = append(out, singletonBlock(c))
+			continue
+		}
+		key := courseBlockKey(c.Type, c.Grades)
+		b, ok := byKey[key]
+		if !ok {
+			b = &CourseBlock{Key: key, Format: c.Format, Type: c.Type, Grades: c.Grades}
+			byKey[key] = b
+			out = append(out, b)
+		}
+		b.Classes = append(b.Classes, c)
+	}
+	return out
+}
+
+// snakeHeightOrder is descending physical jump height: Large 600, Intermediate
+// 500, Medium 400, Small 300. Published ring plans from three different
+// organisers all run their height blocks in exactly this order (or exactly
+// reversed), because the point of snaking is that the jumps are already near the
+// right height when the next block starts.
+//
+// This deliberately differs from standardHeightOrder (Lge, Med, Sml, Int), which
+// is catalogue order and puts Intermediate last. Changing that constant would
+// alter the v1 Schedule() output, so the reorder solver keeps its own.
+var snakeHeightOrder = []Height{HeightLarge, HeightIntermediate, HeightMedium, HeightSmall}
+
+// heightPos gives a block-internal sort position for a height. Unknown heights
+// (Anysize, and the numeric IFCS heights that appear in special classes) sort
+// last, keeping them in their existing relative order.
+func heightPos(h Height) int {
+	for i, sh := range snakeHeightOrder {
+		if sh == h {
+			return i
+		}
+	}
+	return len(snakeHeightOrder)
+}
+
+// orderedBlockClasses lays a block's classes out in canonical height order, or
+// exactly reversed.
+func orderedBlockClasses(b *CourseBlock, reverse bool) []*Class {
+	out := append([]*Class(nil), b.Classes...)
+	sort.SliceStable(out, func(i, j int) bool {
+		pi, pj := heightPos(out[i].Height), heightPos(out[j].Height)
+		if reverse {
+			return pj < pi
+		}
+		return pi < pj
+	})
+	return out
+}
+
+// blockAnchors marks blocks holding a pinned class. A pin is the strongest
+// signal a manager can give — "this runs at 11:00, non-negotiable" — so its
+// block is fixed at its position, and it never flips height direction either,
+// since that would move the pinned class inside the block.
+func blockAnchors(blocks []*CourseBlock, pinned map[*Class]bool) []bool {
+	out := make([]bool, len(blocks))
+	for i, b := range blocks {
+		for _, c := range b.Classes {
+			if pinned[c] {
+				out[i] = true
+				break
+			}
+		}
+	}
+	return out
+}
+
+// permutableSegments returns the maximal runs of consecutive non-anchored block
+// positions. Each run permutes independently and nothing crosses an anchor, so k
+// pins turn one ring into k+1 smaller sub-problems — the search gets easier, not
+// harder, and the manager's instruction is structurally impossible to violate.
+func permutableSegments(anchored []bool) [][]int {
+	var segs [][]int
+	var cur []int
+	flush := func() {
+		if len(cur) > 0 {
+			segs = append(segs, cur)
+		}
+		cur = nil
+	}
+	for i, a := range anchored {
+		if a {
+			flush()
+			continue
+		}
+		cur = append(cur, i)
+	}
+	flush()
+	return segs
+}
+
+// candidate is one ordering of a ring: a permutation of block indices plus a
+// bitmask of which blocks run their heights reversed (bit k = block index k).
+type candidate struct {
+	perm []int
+	dirs uint
+}
+
+func (c candidate) clone() candidate {
+	return candidate{perm: append([]int(nil), c.perm...), dirs: c.dirs}
+}
+
+func (c candidate) classes(blocks []*CourseBlock) []*Class {
+	out := make([]*Class, 0, 8)
+	for _, idx := range c.perm {
+		out = append(out, orderedBlockClasses(blocks[idx], c.dirs&(1<<uint(idx)) != 0)...)
+	}
+	return out
+}
+
+// movedBlocks counts how many blocks sit at a different position than they did
+// in the manager's original order, plus how many flipped height direction. This
+// is the "change as little as possible" tie-break.
+func (c candidate) movedBlocks(base candidate) int {
+	n := 0
+	for i := range c.perm {
+		if c.perm[i] != base.perm[i] {
+			n++
+		}
+	}
+	for i := range c.perm {
+		if c.dirs&(1<<uint(i)) != base.dirs&(1<<uint(i)) {
+			n++
+		}
+	}
+	return n
+}
+
+// enumerateCandidates returns every legal block permutation × direction mask, or
+// nil when that would exceed cap. Permutations are confined to segments, so
+// pinned blocks keep both their position and their direction. Direction masks
+// only vary for blocks with more than one class — flipping a one-class block is
+// a no-op.
+func enumerateCandidates(blocks []*CourseBlock, segs [][]int, anchored []bool, cap int) []candidate {
+	n := len(blocks)
+	if n == 0 {
+		return nil
+	}
+
+	var flippable []int
+	for i, b := range blocks {
+		if len(b.Classes) > 1 && !anchored[i] {
+			flippable = append(flippable, i)
+		}
+	}
+
+	masks := 1 << uint(len(flippable))
+	total := masks
+	for _, s := range segs {
+		total *= factorial(len(s))
+		if total <= 0 || total > cap {
+			return nil
+		}
+	}
+	if total <= 0 || total > cap {
+		return nil
+	}
+
+	segPerms := make([][][]int, len(segs))
+	for k, s := range segs {
+		segPerms[k] = permutations(len(s))
+	}
+
+	identity := make([]int, n)
+	for i := range identity {
+		identity[i] = i
+	}
+
+	out := make([]candidate, 0, total)
+	pick := make([]int, len(segs)) // which permutation each segment is using
+
+	for {
+		perm := append([]int(nil), identity...)
+		for k, s := range segs {
+			p := segPerms[k][pick[k]]
+			for pos, slotIdx := range s {
+				perm[slotIdx] = s[p[pos]]
+			}
+		}
+
+		for mask := 0; mask < masks; mask++ {
+			var dirs uint
+			for k, blockIdx := range flippable {
+				if mask&(1<<uint(k)) != 0 {
+					dirs |= 1 << uint(blockIdx)
+				}
+			}
+			out = append(out, candidate{perm: perm, dirs: dirs})
+		}
+
+		// Odometer over the segments' permutation choices.
+		k := 0
+		for ; k < len(segs); k++ {
+			pick[k]++
+			if pick[k] < len(segPerms[k]) {
+				break
+			}
+			pick[k] = 0
+		}
+		if k == len(segs) {
+			break
+		}
+	}
+	return out
+}
+
+// neighbourhoodCandidates is the fallback when the exhaustive set is too large:
+// the incumbent plus every pairwise swap within a segment and every legal
+// direction flip. Coordinate descent over this is hill-climbing, not exact.
+func neighbourhoodCandidates(base candidate, blocks []*CourseBlock, segs [][]int, anchored []bool) []candidate {
+	out := []candidate{base.clone()}
+	for _, s := range segs {
+		for i := 0; i < len(s); i++ {
+			for j := i + 1; j < len(s); j++ {
+				c := base.clone()
+				c.perm[s[i]], c.perm[s[j]] = c.perm[s[j]], c.perm[s[i]]
+				out = append(out, c)
+			}
+		}
+	}
+	for i, b := range blocks {
+		if len(b.Classes) < 2 || anchored[i] {
+			continue
+		}
+		c := base.clone()
+		c.dirs ^= 1 << uint(i)
+		out = append(out, c)
+	}
+	return out
+}
+
+func factorial(n int) int {
+	r := 1
+	for i := 2; i <= n; i++ {
+		r *= i
+		if r > 1<<30 {
+			return 1 << 30
+		}
+	}
+	return r
+}
+
+func permutations(n int) [][]int {
+	idx := make([]int, n)
+	for i := range idx {
+		idx[i] = i
+	}
+	var out [][]int
+	var rec func(k int)
+	rec = func(k int) {
+		if k == n {
+			out = append(out, append([]int(nil), idx...))
+			return
+		}
+		for i := k; i < n; i++ {
+			idx[k], idx[i] = idx[i], idx[k]
+			rec(k + 1)
+			idx[k], idx[i] = idx[i], idx[k]
+		}
+	}
+	rec(0)
+	return out
+}
+
+// ============================================================================
+// Objective
+// ============================================================================
+
+// clashesBetween totals overlapping minutes and counts clashing pairs between
+// two rings' slots. Count is what a competitor experiences — one clash ruins
+// their day whether it overlaps by one minute or ninety — while minutes give a
+// finer discriminator beneath it.
+func clashesBetween(a, b []*ClassSlot) (mins float64, count int) {
+	for _, sa := range a {
+		for _, sb := range b {
+			if !sa.Class.ConflictsWith(sb.Class) {
+				continue
+			}
+			if m := overlapMinutes(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime); m > 0 {
+				mins += m
+				count++
+			}
+		}
+	}
+	return mins, count
+}
+
+// clashMinutesBetween totals overlapping minutes between two rings' slots.
+func clashMinutesBetween(a, b []*ClassSlot) float64 {
+	mins, _ := clashesBetween(a, b)
+	return mins
+}
+
+// daySpanMinutes totals, across every (height, grade) cohort, the spread from
+// the cohort's earliest start to its latest end. A dog has one height and one
+// grade, so a large spread means that competitor waits around all day. Open
+// classes are excluded — an Anysize dog is not also in a G/C class.
+func daySpanMinutes(slotsByRing [][]*ClassSlot) float64 {
+	type span struct{ min, max time.Time }
+	cohorts := make(map[[2]int]*span)
+
+	for _, slots := range slotsByRing {
+		for _, s := range slots {
+			if s.Class.IsOpen() {
+				continue
+			}
+			for _, g := range s.Class.Grades {
+				key := [2]int{heightPos(s.Class.Height), g}
+				cur, ok := cohorts[key]
+				if !ok {
+					cohorts[key] = &span{s.StartTime, s.EndTime}
+					continue
+				}
+				if s.StartTime.Before(cur.min) {
+					cur.min = s.StartTime
+				}
+				if s.EndTime.After(cur.max) {
+					cur.max = s.EndTime
+				}
+			}
+		}
+	}
+
+	var total float64
+	for _, sp := range cohorts {
+		total += sp.max.Sub(sp.min).Minutes()
+	}
+	return total
+}
+
+// score is the lexicographic objective for one candidate, in priority order:
+// clash count (only when ClashCountFirst), then the blended cost, then day-span
+// quantised into buckets so only a material improvement counts, then how far the
+// ring strayed from the manager's order.
+//
+// When DaySpanWeight is 0 the cost is just clash minutes and daySpanBkt is the
+// only place day-span can influence anything.
+type score struct {
+	clashCount  int
+	cost        float64
+	daySpanBkt  int
+	movedBlocks int
+}
+
+func (s score) better(t score, countFirst bool) bool {
+	if countFirst && s.clashCount != t.clashCount {
+		return s.clashCount < t.clashCount
+	}
+	if s.cost != t.cost {
+		return s.cost < t.cost
+	}
+	if s.daySpanBkt != t.daySpanBkt {
+		return s.daySpanBkt < t.daySpanBkt
+	}
+	return s.movedBlocks < t.movedBlocks
+}
+
+// ============================================================================
+// Solve
+// ============================================================================
+
+// solveEnv is everything a descent needs that does not change between restarts.
+type solveEnv struct {
+	day    *DayPlan
+	tc     TimingConfig
+	opts   ReorderOptions
+	starts []time.Time
+	blocks [][]*CourseBlock
+	base   []candidate // the manager's original order, for the minimum-change tie-break
+
+	segments [][][]int // per ring: block positions that may permute together
+	anchored [][]bool  // per ring: block positions fixed by a pin
+
+	// slotOf recovers a class's original slot, which carries its PinnedStart.
+	// Reordering must never drop a pin.
+	slotOf []map[*Class]*ClassSlot
+
+	// lunchAnchor is the class the manager's manually-placed lunch break follows,
+	// or nil when the break is auto-placed. LunchBreakPosition is a slot INDEX,
+	// so reordering would otherwise leave it pointing at whatever class happens
+	// to land there — anchoring to the class itself is what keeps the break on
+	// the boundary the manager chose.
+	lunchAnchor []*Class
+}
+
+// layout materialises a candidate into timed slots, preserving pins and keeping
+// the lunch break on its anchor class.
+func (e solveEnv) layout(i int, c candidate) []*ClassSlot {
+	classes := c.classes(e.blocks[i])
+
+	slots := make([]*ClassSlot, len(classes))
+	for k, cl := range classes {
+		if s, ok := e.slotOf[i][cl]; ok {
+			slots[k] = s
+		} else {
+			slots[k] = &ClassSlot{Class: cl}
+		}
+	}
+
+	var manual *int
+	if anchor := e.lunchAnchor[i]; anchor != nil {
+		for k, cl := range classes {
+			if cl == anchor {
+				idx := k
+				manual = &idx
+				break
+			}
+		}
+	}
+
+	return LayoutRingSlots(slots, e.starts[i], e.tc, e.day.Rings[i].LunchBreakEnabled, manual)
+}
+
+// solution is one settled result of coordinate descent.
+type solution struct {
+	cur       []candidate
+	slots     [][]*ClassSlot
+	exact     []bool
+	candCount []int
+	sweeps    int
+}
+
+// descend runs block coordinate descent from init: each ring is solved exactly
+// over its candidate set while every other ring is held fixed, sweeping until no
+// ring wants to move.
+func (e solveEnv) descend(init []candidate) solution {
+	n := len(e.day.Rings)
+	s := solution{
+		cur:       make([]candidate, n),
+		slots:     make([][]*ClassSlot, n),
+		exact:     make([]bool, n),
+		candCount: make([]int, n),
+	}
+	for i := range init {
+		s.cur[i] = init[i].clone()
+		s.slots[i] = e.layout(i, s.cur[i])
+	}
+
+	for sweep := 0; sweep < e.opts.maxSweeps(); sweep++ {
+		s.sweeps = sweep + 1
+		improved := false
+
+		for i := range e.day.Rings {
+			if e.opts.FrozenRings[e.day.Rings[i].Number] || len(e.blocks[i]) < 2 {
+				s.exact[i] = true
+				continue
+			}
+
+			cands := enumerateCandidates(e.blocks[i], e.segments[i], e.anchored[i], e.opts.candidateCap())
+			if cands == nil {
+				cands = neighbourhoodCandidates(s.cur[i], e.blocks[i], e.segments[i], e.anchored[i])
+				s.exact[i] = false
+			} else {
+				s.exact[i] = true
+			}
+			s.candCount[i] = len(cands)
+
+			bestCand, bestSlots := s.cur[i], s.slots[i]
+			bestScore := scoreRing(i, s.cur[i], bestSlots, s.slots, e.base[i], e.opts)
+
+			for _, c := range cands {
+				cs := e.layout(i, c)
+				sc := scoreRing(i, c, cs, s.slots, e.base[i], e.opts)
+				if sc.better(bestScore, e.opts.ClashCountFirst) {
+					bestScore, bestCand, bestSlots = sc, c, cs
+				}
+			}
+
+			if bestCand.movedBlocks(s.cur[i]) != 0 {
+				improved = true
+			}
+			s.cur[i], s.slots[i] = bestCand, bestSlots
+		}
+
+		if !improved {
+			break
+		}
+	}
+	return s
+}
+
+// shuffle produces a randomised starting layout — each ring gets a random block
+// permutation and random snake directions, confined to its segments so pinned
+// blocks stay put. Frozen rings keep their order.
+func (e solveEnv) shuffle(rng *rand.Rand) []candidate {
+	out := make([]candidate, len(e.base))
+	for i := range e.base {
+		c := e.base[i].clone()
+		if e.opts.FrozenRings[e.day.Rings[i].Number] {
+			out[i] = c
+			continue
+		}
+		for _, seg := range e.segments[i] {
+			vals := make([]int, len(seg))
+			for k, pos := range seg {
+				vals[k] = c.perm[pos]
+			}
+			rng.Shuffle(len(vals), func(a, b int) { vals[a], vals[b] = vals[b], vals[a] })
+			for k, pos := range seg {
+				c.perm[pos] = vals[k]
+			}
+		}
+		for k, blk := range e.blocks[i] {
+			if len(blk.Classes) > 1 && !e.anchored[i][k] && rng.Intn(2) == 1 {
+				c.dirs |= 1 << uint(k)
+			}
+		}
+		out[i] = c
+	}
+	return out
+}
+
+// evaluate scores a whole settled solution, so restarts can be compared against
+// each other. scoreRing is relative to one ring; this is the global equivalent.
+func (e solveEnv) evaluate(s solution) score {
+	var mins float64
+	count, moved := 0, 0
+	for i := 0; i < len(s.slots); i++ {
+		moved += s.cur[i].movedBlocks(e.base[i])
+		for j := i + 1; j < len(s.slots); j++ {
+			m, c := clashesBetween(s.slots[i], s.slots[j])
+			mins += m
+			count += c
+		}
+	}
+	daySpan := daySpanMinutes(s.slots)
+
+	return score{
+		clashCount:  count,
+		cost:        e.opts.ClashCountWeight*float64(count) + mins + e.opts.DaySpanWeight*daySpan,
+		daySpanBkt:  int(daySpan / e.opts.daySpanBucket()),
+		movedBlocks: moved,
+	}
+}
+
+// Reorder solves a day plan in place-free fashion: it returns a result and a
+// reordered copy of the day's rings, leaving the input untouched.
+func Reorder(day *DayPlan, tc TimingConfig, opts ReorderOptions) (*ReorderResult, []*Ring) {
+	n := len(day.Rings)
+	if n == 0 {
+		return &ReorderResult{}, nil
+	}
+
+	starts := make([]time.Time, n)
+	blocks := make([][]*CourseBlock, n)
+	base := make([]candidate, n)
+	seed := make([]candidate, n)
+	slots := make([][]*ClassSlot, n)
+	segments := make([][][]int, n)
+	anchored := make([][]bool, n)
+	slotOf := make([]map[*Class]*ClassSlot, n)
+	lunchAnchor := make([]*Class, n)
+
+	for i, ring := range day.Rings {
+		starts[i] = parseTimeStr(ring.StartTimeStr)
+		blocks[i] = ringBlocks(ring)
+
+		pinned := make(map[*Class]bool)
+		slotOf[i] = make(map[*Class]*ClassSlot, len(ring.Slots))
+		for _, s := range ring.Slots {
+			slotOf[i][s.Class] = s
+			if s.PinnedStart != "" {
+				pinned[s.Class] = true
+			}
+		}
+
+		// Anchor the manual lunch break to the class it currently follows, so the
+		// break travels with that boundary instead of with a stale index.
+		if p := ring.LunchBreakPosition; p != nil && *p >= 0 && *p < len(ring.Slots) {
+			lunchAnchor[i] = ring.Slots[*p].Class
+		}
+
+		anchored[i] = blockAnchors(blocks[i], pinned)
+		segments[i] = permutableSegments(anchored[i])
+
+		b := candidate{perm: make([]int, len(blocks[i]))}
+		for k := range b.perm {
+			b.perm[k] = k
+		}
+		base[i] = b
+		seed[i] = b.clone()
+	}
+
+	env := solveEnv{
+		day: day, tc: tc, opts: opts,
+		starts: starts, blocks: blocks, base: base,
+		segments: segments, anchored: anchored,
+		slotOf: slotOf, lunchAnchor: lunchAnchor,
+	}
+
+	for i := range day.Rings {
+		slots[i] = env.layout(i, seed[i])
+	}
+
+	// "Before" is measured on freshly computed times rather than whatever times
+	// arrived on the slots, so the before/after comparison is like-for-like even
+	// if the client's cached times are stale.
+	before := slots
+	clashMinsBefore := totalClashMinutes(slots)
+	daySpanBefore := daySpanMinutes(slots)
+
+	// --- Descend from the manager's existing order, then from randomised
+	//     restarts, keeping the cheapest. Coordinate descent settles wherever it
+	//     first stops improving, and with a blended objective those local optima
+	//     differ enough that the clash count is not even monotonic in the weights
+	//     — restarts are what make the result stable enough to expose as a
+	//     tunable control. The RNG is seeded fixed so a plan always solves the
+	//     same way. ---
+	best := env.descend(seed)
+	bestScore := env.evaluate(best)
+
+	rng := rand.New(rand.NewSource(1))
+	for k := 0; k < opts.restarts(); k++ {
+		cand := env.descend(env.shuffle(rng))
+		if sc := env.evaluate(cand); sc.better(bestScore, opts.ClashCountFirst) {
+			best, bestScore = cand, sc
+		}
+	}
+
+	slots, exact, candCount, sweeps := best.slots, best.exact, best.candCount, best.sweeps
+
+	// --- Materialise the reordered rings, moving each manual lunch break to
+	//     wherever its anchor class ended up. ---
+	out := make([]*Ring, n)
+	for i, ring := range day.Rings {
+		r := *ring
+		r.Slots = slots[i]
+		if anchor := lunchAnchor[i]; anchor != nil {
+			r.LunchBreakPosition = nil
+			for k, s := range slots[i] {
+				if s.Class == anchor {
+					idx := k
+					r.LunchBreakPosition = &idx
+					break
+				}
+			}
+		}
+		out[i] = &r
+	}
+
+	res := &ReorderResult{
+		ClashesBefore:      len(detectClashesFromSlots(day.Rings, before)),
+		ClashesAfter:       len(detectClashes(out)),
+		ClashMinutesBefore: clashMinsBefore,
+		ClashMinutesAfter:  totalClashMinutes(slots),
+		DaySpanBefore:      daySpanBefore,
+		DaySpanAfter:       daySpanMinutes(slots),
+		Sweeps:             sweeps,
+		FinishBefore:       finishTime(before),
+		FinishAfter:        finishTime(slots),
+	}
+
+	for i, ring := range day.Rings {
+		rr := RingReorder{
+			RingNumber: ring.Number,
+			Frozen:     opts.FrozenRings[ring.Number],
+			Exact:      exact[i],
+			Before:     classNumbers(before[i]),
+			After:      classNumbers(slots[i]),
+			BlockCount: len(blocks[i]),
+			Candidates: candCount[i],
+		}
+		rr.Changed = !sameOrder(rr.Before, rr.After)
+		if !exact[i] {
+			rr.Note = "candidate cap exceeded — solved heuristically, not proved optimal"
+		}
+		res.Rings = append(res.Rings, rr)
+	}
+
+	res.Unavoidable = proveUnavoidable(out, env)
+	return res, out
+}
+
+// scoreRing evaluates candidate c for ring i against every other ring's current
+// layout. Only clashes involving ring i can change, so the rest is constant and
+// can be ignored for comparison purposes.
+func scoreRing(i int, c candidate, cSlots []*ClassSlot, slots [][]*ClassSlot, base candidate, opts ReorderOptions) score {
+	var clashMins float64
+	clashCount := 0
+	for j := range slots {
+		if j == i {
+			continue
+		}
+		mins, count := clashesBetween(cSlots, slots[j])
+		clashMins += mins
+		clashCount += count
+	}
+
+	// Day-span is global, so swap the candidate in before measuring it.
+	probe := make([][]*ClassSlot, len(slots))
+	copy(probe, slots)
+	probe[i] = cSlots
+	daySpan := daySpanMinutes(probe)
+
+	return score{
+		clashCount:  clashCount,
+		cost:        opts.ClashCountWeight*float64(clashCount) + clashMins + opts.DaySpanWeight*daySpan,
+		daySpanBkt:  int(daySpan / opts.daySpanBucket()),
+		movedBlocks: c.movedBlocks(base),
+	}
+}
+
+// proveUnavoidable reports, for each surviving clash, whether reordering either
+// of its two rings could have avoided it. The claim is per-ring and exact: no
+// candidate ordering of ring A avoids class B at B's current time, and vice
+// versa. It is weaker than global unavoidability (moving both rings at once is
+// not searched) but everything it reports is true.
+func proveUnavoidable(rings []*Ring, e solveEnv) []UnavoidableClash {
+	remaining := detectClashes(rings)
+	if len(remaining) == 0 {
+		return nil
+	}
+
+	byNumber := make(map[int]int, len(rings))
+	for i, r := range rings {
+		byNumber[r.Number] = i
+	}
+
+	// avoidable[ringIdx][classNumber] = true if some ordering of that ring puts
+	// the class clear of everything it currently clashes with in other rings.
+	avoidable := make([]map[int]bool, len(rings))
+	for i := range rings {
+		avoidable[i] = make(map[int]bool)
+		cands := enumerateCandidates(e.blocks[i], e.segments[i], e.anchored[i], e.opts.candidateCap())
+		if cands == nil {
+			// Cannot prove anything exhaustively for this ring.
+			for _, s := range rings[i].Slots {
+				avoidable[i][s.Class.Number] = true
+			}
+			continue
+		}
+		for _, c := range cands {
+			cs := e.layout(i, c)
+			for _, sa := range cs {
+				clear := true
+				for j := range rings {
+					if j == i {
+						continue
+					}
+					for _, sb := range rings[j].Slots {
+						if sa.Class.ConflictsWith(sb.Class) &&
+							timeOverlap(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime) {
+							clear = false
+							break
+						}
+					}
+					if !clear {
+						break
+					}
+				}
+				if clear {
+					avoidable[i][sa.Class.Number] = true
+				}
+			}
+		}
+	}
+
+	var out []UnavoidableClash
+	for _, cl := range remaining {
+		ia, okA := byNumber[cl.RingA]
+		ib, okB := byNumber[cl.RingB]
+		if !okA || !okB {
+			continue
+		}
+		if avoidable[ia][cl.ClassA] || avoidable[ib][cl.ClassB] {
+			continue
+		}
+		out = append(out, UnavoidableClash{
+			Clash:  cl,
+			Reason: "no ordering of ring " + itoa(cl.RingA) + " or ring " + itoa(cl.RingB) + " clears this pair; the conflicting classes occupy their rings for the whole overlap window",
+		})
+	}
+	return out
+}
+
+// ============================================================================
+// Small helpers
+// ============================================================================
+
+func detectClashesFromSlots(rings []*Ring, slots [][]*ClassSlot) []Clash {
+	tmp := make([]*Ring, len(rings))
+	for i, r := range rings {
+		c := *r
+		c.Slots = slots[i]
+		tmp[i] = &c
+	}
+	return detectClashes(tmp)
+}
+
+func totalClashMinutes(slots [][]*ClassSlot) float64 {
+	var total float64
+	for i := 0; i < len(slots); i++ {
+		for j := i + 1; j < len(slots); j++ {
+			total += clashMinutesBetween(slots[i], slots[j])
+		}
+	}
+	return total
+}
+
+func finishTime(slots [][]*ClassSlot) string {
+	var latest time.Time
+	for _, ring := range slots {
+		if n := len(ring); n > 0 && ring[n-1].EndTime.After(latest) {
+			latest = ring[n-1].EndTime
+		}
+	}
+	if latest.IsZero() {
+		return ""
+	}
+	return latest.Format("15:04")
+}
+
+func classNumbers(slots []*ClassSlot) []int {
+	out := make([]int, len(slots))
+	for i, s := range slots {
+		out[i] = s.Class.Number
+	}
+	return out
+}
+
+func sameOrder(a, b []int) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func itoa(n int) string {
+	if n == 0 {
+		return "0"
+	}
+	neg := n < 0
+	if neg {
+		n = -n
+	}
+	var buf [20]byte
+	i := len(buf)
+	for n > 0 {
+		i--
+		buf[i] = byte('0' + n%10)
+		n /= 10
+	}
+	if neg {
+		i--
+		buf[i] = '-'
+	}
+	return string(buf[i:])
+}

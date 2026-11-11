@@ -13,16 +13,23 @@ import (
 // ============================================================================
 // Course blocks
 //
-// A CourseBlock groups all height variants of one (format, type, grade-range).
-// All classes in a block share a single course layout; only jump heights change
+// A CourseBlock groups all height variants of one (type, grade-range). All
+// classes in a block share a single course layout; only jump heights change
 // between them, so they run back-to-back with just a course walk in between.
+//
+// Format is deliberately NOT part of a block's identity: a Combined and a Graded
+// class over the same grade range run the same course, so C6-7 Agility and G6-7
+// Agility belong in one block. Published ring plans run them exactly that way.
+// This matches IsSameCourse, which has always been format-blind.
 // ============================================================================
 
 type CourseBlock struct {
-	Key     string
+	Key    string
+	Type   ClassType
+	Grades []int
+	// Format of the block's first class. Indicative only — a block may mix
+	// Graded and Combined classes, since they share a course.
 	Format  ClassFormat
-	Type    ClassType
-	Grades  []int
 	Classes []*Class
 }
 
@@ -47,18 +54,20 @@ func (a *CourseBlock) ConflictsWith(b *CourseBlock) bool {
 	return false
 }
 
-func courseBlockKey(format ClassFormat, typ ClassType, grades []int) string {
+// courseBlockKey identifies a course by type and grade range only. Format is
+// excluded on purpose — see the CourseBlock comment above.
+func courseBlockKey(typ ClassType, grades []int) string {
 	g := append([]int(nil), grades...)
 	sort.Ints(g)
 	parts := make([]string, len(g))
 	for i, v := range g {
 		parts[i] = strconv.Itoa(v)
 	}
-	return strings.Join([]string{string(format), string(typ), strings.Join(parts, ",")}, ":")
+	return strings.Join([]string{string(typ), strings.Join(parts, ",")}, ":")
 }
 
-// groupIntoCourseBlocks partitions G/C classes into course blocks. Open-format
-// classes (Anysize/ABC) are returned separately; each becomes its own singleton
+// groupIntoCourseBlocks partitions G/C/ABC classes into course blocks. Anysize
+// classes are returned separately; each becomes its own singleton
 // block later, since each open class is its own one-off course.
 func groupIntoCourseBlocks(classes []*Class) (blocks []*CourseBlock, open []*Class) {
 	blockMap := make(map[string]*CourseBlock)
@@ -69,7 +78,7 @@ func groupIntoCourseBlocks(classes []*Class) (blocks []*CourseBlock, open []*Cla
 			open = append(open, cls)
 			continue
 		}
-		key := courseBlockKey(cls.Format, cls.Type, cls.Grades)
+		key := courseBlockKey(cls.Type, cls.Grades)
 		if _, ok := blockMap[key]; !ok {
 			blockMap[key] = &CourseBlock{Key: key, Format: cls.Format, Type: cls.Type, Grades: cls.Grades}
 			order = append(order, key)
@@ -412,79 +421,176 @@ func Schedule(classes []*Class, opts ScheduleOptions) *RingPlan {
 	}
 }
 
-// timeRing walks an ordered class list and assigns clock times. Gap logic lives
-// in tc.GapMins (first class / height change / course change).
-// If tc.LunchBreakMins > 0 the break is inserted at the boundary whose end time
-// is closest to 13:00, and all subsequent slots are shifted forward.
-func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
-	if len(classes) == 0 {
+// ============================================================================
+// Ring timing
+//
+// This is a port of frontend/src/lib/timing.ts, which is the authoritative
+// model: the client recomputes times after every drag, so anything Go believes
+// that the client does not is simply wrong. Keep the two in step — layoutRing
+// mirrors layoutRing, lunchPosition mirrors lunchPosition, LayoutRingSlots
+// mirrors recalculateRing.
+// ============================================================================
+
+const dayMins = 24 * 60
+
+// layoutRing makes one forward pass over a ring, deriving each class's times
+// from the one before it plus the required walk/change gap. It returns new
+// slots; the input is not mutated.
+//
+// A slot carrying PinnedStart re-anchors the pass at that wall-clock time and
+// everything after flows on from there. Pinning later than the sequence would
+// naturally reach simply stretches the gap — that is idle ring time, and valid.
+// Pinning earlier than the previous class can finish is recorded in
+// PinOverrunMins and still honoured: the plan is meant to show a conflict the
+// user has created, not quietly refuse to represent it.
+//
+// lunchAfter is the slot index the break follows, or -1 for none.
+func layoutRing(in []*ClassSlot, start time.Time, tc TimingConfig, lunchAfter, lunchMins int) []*ClassSlot {
+	if len(in) == 0 {
 		return nil
 	}
 
-	// First pass: compute raw times without lunch break.
-	slots := make([]*ClassSlot, 0, len(classes))
-	var prev *Class
-	t := start
-	for _, c := range classes {
-		gap := tc.GapMins(prev, c)
-		st := t.Add(time.Duration(gap) * time.Minute)
-		en := st.Add(tc.RunDuration(c.Entries, c.Type))
-		slots = append(slots, &ClassSlot{Class: c, StartTime: st, EndTime: en, GapMins: gap})
-		t = en
-		prev = c
+	out := make([]*ClassSlot, len(in))
+	cur := start
+
+	for i, slot := range in {
+		gap := 0
+		if i > 0 {
+			gap = tc.GapMins(in[i-1].Class, slot.Class)
+		}
+		breakMins := 0
+
+		if lunchAfter >= 0 && i == lunchAfter+1 {
+			// Handlers walk the next course during the break, so the walk is
+			// waived. A course change still has to happen once the break ends.
+			gap -= tc.walkMins()
+			if gap < 0 {
+				gap = 0
+			}
+			breakMins = lunchMins
+		}
+
+		earliest := cur
+		if i > 0 {
+			earliest = cur.Add(time.Duration(gap+breakMins) * time.Minute)
+		}
+
+		st := earliest
+		overrun := 0
+		if pin, ok := parsePinTime(slot.PinnedStart, start); ok {
+			st = pin
+			if st.Before(earliest) {
+				overrun = int(earliest.Sub(st).Minutes())
+			}
+		}
+
+		cur = st.Add(tc.RunDuration(slot.Class.Entries, slot.Class.Type))
+
+		out[i] = &ClassSlot{
+			Class:           slot.Class,
+			StartTime:       st,
+			EndTime:         cur,
+			GapMins:         gap,
+			LunchBreakAfter: lunchAfter >= 0 && i == lunchAfter,
+			PinnedStart:     slot.PinnedStart,
+			PinOverrunMins:  overrun,
+		}
+	}
+	return out
+}
+
+// parsePinTime reads a "HH:MM" pin onto the ring's own day. On a ring that runs
+// past midnight, a pin earlier than the ring start is read forward rather than
+// back into the small hours.
+func parsePinTime(s string, start time.Time) (time.Time, bool) {
+	if s == "" {
+		return time.Time{}, false
+	}
+	t, err := time.Parse("15:04", strings.TrimSpace(s))
+	if err != nil {
+		return time.Time{}, false
+	}
+	pin := time.Date(start.Year(), start.Month(), start.Day(), t.Hour(), t.Minute(), 0, 0, start.Location())
+	if pin.Before(start) {
+		pin = pin.Add(dayMins * time.Minute)
+	}
+	return pin, true
+}
+
+// lunchPosition returns the slot index the lunch break follows: the manually
+// dragged position when set, otherwise the class boundary whose end time sits
+// closest to 13:00. Returns -1 when no boundary falls in the 11:00–13:00 window.
+func lunchPosition(manual *int, laid []*ClassSlot, start time.Time) int {
+	if manual != nil && *manual >= 0 && *manual < len(laid)-1 {
+		return *manual
 	}
 
-	if tc.LunchBreakMins <= 0 || len(slots) < 2 {
-		return slots
+	at := func(h int) time.Time {
+		return time.Date(start.Year(), start.Month(), start.Day(), h, 0, 0, 0, start.Location())
 	}
+	lunch, windowMin, windowMax := at(13), at(11), at(13)
 
-	// Find the boundary (end of slot i) closest to 13:00, but only consider
-	// boundaries where the class ends between 11:00 and 15:00. If no boundary
-	// falls in that window, skip the lunch break entirely.
-	lunch := time.Date(start.Year(), start.Month(), start.Day(), 13, 0, 0, 0, start.Location())
-	windowMin := time.Date(start.Year(), start.Month(), start.Day(), 11, 0, 0, 0, start.Location())
-	windowMax := time.Date(start.Year(), start.Month(), start.Day(), 13, 0, 0, 0, start.Location())
 	breakAfter := -1
-	bestDelta := time.Duration(1<<63 - 1)
-	for i := 0; i < len(slots)-1; i++ {
-		end := slots[i].EndTime
+	best := time.Duration(1<<63 - 1)
+	for i := 0; i < len(laid)-1; i++ {
+		end := laid[i].EndTime
 		if end.Before(windowMin) || end.After(windowMax) {
 			continue
 		}
-		d := absDuration(end.Sub(lunch))
-		if d < bestDelta {
-			bestDelta = d
-			breakAfter = i
+		if d := absDuration(end.Sub(lunch)); d < best {
+			best, breakAfter = d, i
 		}
 	}
+	return breakAfter
+}
+
+// LayoutRingSlots assigns clock times to an ordered slot list, resolving the
+// lunch break. lunchEnabled nil inherits from tc.LunchBreakMins; manualLunch nil
+// means auto-place the break.
+//
+// Auto-detecting the lunch boundary needs times, and the times depend on the
+// break. A provisional pass without the break resolves the circularity; the real
+// layout is then a second pass with the break folded in as extra gap. Laying out
+// twice rather than shifting a computed result is what keeps pins correct — a
+// shift would drag pinned classes off their wall-clock times.
+func LayoutRingSlots(slots []*ClassSlot, start time.Time, tc TimingConfig, lunchEnabled *bool, manualLunch *int) []*ClassSlot {
+	if len(slots) == 0 {
+		return nil
+	}
+
+	lb := tc.LunchBreakMins
+	active := lb > 0
+	if lunchEnabled != nil {
+		active = *lunchEnabled
+	}
+
+	provisional := layoutRing(slots, start, tc, -1, 0)
+	if !active || lb <= 0 || len(provisional) < 2 {
+		return provisional
+	}
+
+	breakAfter := lunchPosition(manualLunch, provisional, start)
 	if breakAfter == -1 {
-		return slots
+		return provisional
 	}
+	return layoutRing(slots, start, tc, breakAfter, lb)
+}
 
-	// Shift all slots after the break point by the full lunch duration.
-	lunchShift := time.Duration(tc.LunchBreakMins) * time.Minute
-	for i := breakAfter + 1; i < len(slots); i++ {
-		slots[i].StartTime = slots[i].StartTime.Add(lunchShift)
-		slots[i].EndTime = slots[i].EndTime.Add(lunchShift)
+// RecalculateRing re-times a ring in place from its own start time and lunch
+// settings. Mirrors recalculateRing in timing.ts.
+func RecalculateRing(ring *Ring, tc TimingConfig) []*ClassSlot {
+	start := parseTimeStr(ring.StartTimeStr)
+	return LayoutRingSlots(ring.Slots, start, tc, ring.LunchBreakEnabled, ring.LunchBreakPosition)
+}
+
+// timeRing is the convenience path for callers that hold an ordered class list
+// and no pins — the parser and the v1 generator.
+func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
+	slots := make([]*ClassSlot, len(classes))
+	for i, c := range classes {
+		slots[i] = &ClassSlot{Class: c}
 	}
-
-	// Handlers walk the course during lunch, so the walk time before the first
-	// class after the break is waived. Pull all subsequent slots back by walkMins
-	// and reduce the gap stored on the first post-lunch slot.
-	walkSaved := time.Duration(tc.WalkMins) * time.Minute
-	for i := breakAfter + 1; i < len(slots); i++ {
-		slots[i].StartTime = slots[i].StartTime.Add(-walkSaved)
-		slots[i].EndTime = slots[i].EndTime.Add(-walkSaved)
-	}
-	slots[breakAfter+1].GapMins -= tc.WalkMins
-	if slots[breakAfter+1].GapMins < 0 {
-		slots[breakAfter+1].GapMins = 0
-	}
-
-	// Record where the break sits so the client can render it.
-	slots[breakAfter].LunchBreakAfter = true
-
-	return slots
+	return LayoutRingSlots(slots, start, tc, nil, nil)
 }
 
 func absDuration(d time.Duration) time.Duration {

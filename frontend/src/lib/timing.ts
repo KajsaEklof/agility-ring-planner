@@ -137,8 +137,12 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   return { ...ring, slots: layoutRing(slots, startMins, timing, breakAfter, lb) }
 }
 
+// Anysize is a separate entry pool. ABC never clashes by product decision: the
+// only overlap is a dog entered in both at the same height and grade, too narrow
+// to constrain the plan with. Mirrors Class.ConflictsWith in schedule/model.go.
 function classesConflict(a: Class, b: Class): boolean {
   if (a.format === 'Anysize' || b.format === 'Anysize') return false
+  if (a.format === 'ABC' || b.format === 'ABC') return false
   if (a.height !== b.height) return false
   const ag = a.grades ?? [], bg = b.grades ?? []
   if (ag.length === 0 || bg.length === 0) return false

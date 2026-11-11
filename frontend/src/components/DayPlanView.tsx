@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { PlusCircle } from 'lucide-react'
+import { PlusCircle, Sparkles } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -36,6 +36,7 @@ import { ClassCardDisplay } from './ClassCard'
 import RingColumn from './RingColumn'
 import UnassignedColumn from './UnassignedColumn'
 import RingEditDialog from './RingEditDialog'
+import AutoOrderPanel from './AutoOrderPanel'
 import TimeAxis from './TimeAxis'
 
 interface Props {
@@ -257,6 +258,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
   const [scanMins, setScanMins] = useState<number | null>(null)
   const [editingRing, setEditingRing] = useState<Ring | null>(null)
+  const [autoOrderOpen, setAutoOrderOpen] = useState(false)
   const boardRef = useRef<HTMLDivElement>(null)
   const dwellRef = useRef<number | null>(null)
 
@@ -571,6 +573,17 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
             {totalClashes} clash{totalClashes !== 1 ? 'es' : ''}
           </span>
         )}
+
+        {/* Sits beside the clash count because that is the number it moves. */}
+        <Button
+          size="sm"
+          variant={totalClashes > 0 ? 'default' : 'outline'}
+          className="ml-auto"
+          onClick={() => setAutoOrderOpen(true)}
+        >
+          <Sparkles size={14} />
+          Auto-order
+        </Button>
       </div>
 
       {/* The board is its own scroll viewport in both axes, which is what lets
@@ -658,6 +671,15 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         onDelete={deleteRing}
         onClose={() => setEditingRing(null)}
       />
+
+      {/* Fed currentDay rather than the day prop so the proposal is solved
+          against the board as it now stands, including unsaved drags. */}
+      {autoOrderOpen && <AutoOrderPanel
+        onClose={() => setAutoOrderOpen(false)}
+        day={currentDay}
+        timing={timing}
+        onDayChange={next => { setCurrentDay(next); onDayChange(next) }}
+      />}
 
     </DndContext>
     </TooltipProvider>

@@ -86,7 +86,7 @@ A class has exactly one height. A dog has exactly one height and competes only i
 
 **Anysize:** A completely separate competition. Dogs entered in Anysize **may not enter any G or C class on the same show day**. Anysize classes therefore **never clash** with G or C classes, and can always run concurrently with them without conflict.
 
-**ABC (Anything But Collie):** Open to all dogs (no grade range, no height restriction). Treated identically to Anysize for scheduling purposes — separate entry pool, never clashes with G or C classes.
+**ABC (Anything But Collie):** A special class run at a height. It usually has no grade range; when it does, the grades appear in the class name as with other classes. **Never clashes** with any other class. A dog could enter an ABC class and a G or C class at the same height and grade, but that overlap is too narrow to constrain the plan with, so it is deliberately ignored. Unlike Anysize, ABC is not a separate entry pool.
 
 ---
 
@@ -221,7 +221,9 @@ Within a ring, all height variants of one course (same grade range + type + form
 
 ### Graded vs Combined as separate sections
 
-Graded and Combined of the same discipline are typically placed in **different rings** (e.g. a Graded Agility ring and a Combined Agility ring) so their grade bands can be staggered against each other. They are **not** merged into a single course, even though their eligibility overlaps. They still clash by the rules above, so the staggering is what keeps them clash-free.
+Graded and Combined of the same discipline are typically placed in **different rings** (e.g. a Graded Agility ring and a Combined Agility ring) so their grade bands can be staggered against each other. They still clash by the rules above, so the staggering is what keeps them clash-free.
+
+**They do, however, share a course.** A Combined and a Graded class over the same grade range and type run the identical layout — only the scoring differs — so C6-7 Agility and G6-7 Agility form a single course block and incur no rebuild between them. Published ring plans run them interleaved across heights for exactly this reason. Course identity is therefore **(type, grade range)** and never includes the format.
 
 ### Open classes as type-tagged filler
 

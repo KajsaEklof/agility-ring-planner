@@ -28,7 +28,7 @@ function gradeLabel(cls: Class): string | null {
   if (grades.length === 0) return null
   const lo = grades[0]
   const hi = grades[grades.length - 1]
-  return `${cls.format}${lo}${hi !== lo ? `–${hi}` : ''}`
+  return `${cls.gradePrefix ?? cls.format}${lo}${hi !== lo ? `–${hi}` : ''}`
 }
 
 // A card is sized by its class duration, so short classes get less room than the

@@ -5,6 +5,8 @@ export interface Class {
   format: 'G' | 'C' | 'Anysize' | 'ABC'
   type: string  // 'Agility' | 'Jumping' | 'Steeplechase' | special class names e.g. 'Pairs Steeplechase', 'Senior Jumping 60+'
   grades: number[]
+  /** Grade letter as written in the class name ("G" or "C"); differs from format for an ABC class with grades. */
+  gradePrefix?: string
   height: string  // 'Large' | 'Medium' | 'Small' | 'Intermediate' | 'Anysize' | combined e.g. 'Int/Lge'
   entries: number
   agilityPlazaId?: string
@@ -70,4 +72,55 @@ export interface ShowPlan {
   dayPlans: DayPlan[]
   timing: TimingConfig
   overviewCells: string[][]
+}
+
+// ---- Auto-ordering ----
+
+/** One ring's part of the proposal. The proposal is applied whole, never ring by ring. */
+export interface RingReorder {
+  ringNumber: number
+  changed: boolean
+  frozen: boolean
+  /** false when the ring was too large to solve exhaustively. */
+  exact: boolean
+  /** Class numbers in the manager's current order. */
+  before: number[]
+  /** Class numbers in the proposed order. Absent for free-tier callers. */
+  after?: number[]
+  blockCount: number
+  candidates: number
+  note?: string
+}
+
+/**
+ * A clash that survived, with proof it cannot be reordered away: no ordering of
+ * either ring clears the pair. Conservative — a clash NOT listed here is not
+ * necessarily fixable, since clearing one can create another.
+ */
+export interface UnavoidableClash extends Clash {
+  reason: string
+}
+
+export interface ReorderResult {
+  clashesBefore: number
+  clashesAfter: number
+  clashMinutesBefore: number
+  clashMinutesAfter: number
+  daySpanBefore: number
+  daySpanAfter: number
+  sweeps: number
+  rings: RingReorder[]
+  unavoidable: UnavoidableClash[]
+  /** Should always be equal — reordering never changes when a ring finishes. */
+  finishBefore: string
+  finishAfter: string
+}
+
+export interface OptimiseResponse {
+  success: boolean
+  error?: string
+  /** True when the caller may see the headline but not the orderings. */
+  locked?: boolean
+  reason?: string
+  result: ReorderResult
 }

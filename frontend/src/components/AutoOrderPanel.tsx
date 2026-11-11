@@ -1,0 +1,408 @@
+import { useEffect, useMemo, useState } from 'react'
+import { toast } from 'sonner'
+import { useMutation } from '@tanstack/react-query'
+import { Check, Lock, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+} from '@/components/ui/sheet'
+import type { Class, DayPlan, ReorderResult, RingReorder, TimingConfig } from '../types'
+import { optimiseDay, applyRingOrder, type OrderingPreset } from '../lib/api'
+import { useAuth } from '../lib/AuthContext'
+import { recalculateDayPlan } from '../lib/timing'
+
+/**
+ * Every weighting the panel offers, solved together so the manager chooses
+ * between real plans for this day rather than abstract settings. Ordered from
+ * clash-heavy to span-heavy weighting.
+ *
+ * The same weighting lands differently on every day — on one test day the two
+ * clash-heavy stops gave an identical plan, on another moving towards "shorter
+ * days" gave fewer clashes AND longer days — so the options are deduplicated
+ * and pruned per day rather than shown as fixed stops.
+ */
+const PRESETS: OrderingPreset[] = ['fewestClashes', 'leanClashes', 'balanced', 'shorterDays', 'shortestDays']
+
+/** The tuned default. If it is dropped as a duplicate or beaten, whatever replaced it is selected. */
+const DEFAULT_PRESET: OrderingPreset = 'balanced'
+
+interface PlanOption {
+  /** The weighting that produced this plan; other weightings that produced the same plan are folded in. */
+  presets: OrderingPreset[]
+  result: ReorderResult
+}
+
+interface Props {
+  onClose: () => void
+  day: DayPlan
+  timing: TimingConfig
+  onDayChange: (day: DayPlan) => void
+}
+
+/**
+ * Mounted only while open (see DayPlanView), so every opening starts from a
+ * clean proposal. That matters: the manager may have dragged cards since last
+ * time, and a stale proposal describes a plan that no longer exists.
+ *
+ * The proposal is applied whole or not at all. Clashes are pairs across rings,
+ * so one ring's new order only pays off once its partner ring has moved too —
+ * accepting ring by ring walked the board through half-applied states that
+ * could have more clashes than the plan it started from.
+ */
+export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Props) {
+  const { isPro, showProGate } = useAuth()
+
+  // The weighting behind the option the manager clicked. Options are rebuilt
+  // from the solve, so they are matched by weighting rather than identity.
+  const [picked, setPicked] = useState<OrderingPreset>(DEFAULT_PRESET)
+
+  // The day as it stood before Apply all. Set means the proposal is on the
+  // board and Undo puts this back. Only valid while the panel is open: the sheet
+  // is modal, so nothing else can edit the day in between.
+  const [snapshot, setSnapshot] = useState<DayPlan | null>(null)
+
+  // One solve per weighting, in parallel — each takes ~0.1–0.25 s server-side.
+  const solve = useMutation({
+    mutationFn: (against: DayPlan) =>
+      Promise.all(PRESETS.map((preset) => optimiseDay(against, timing, { preset }))),
+    onError: (err) =>
+      toast.error(err instanceof Error ? err.message : 'Could not reach the server'),
+    onSuccess: (responses) => {
+      const failed = responses.find((r) => !r.success)
+      if (failed) toast.error(failed.error ?? 'Could not work out an order')
+    },
+  })
+
+  const { mutate: runSolve } = solve
+  const responses = solve.data?.every((r) => r.success) ? solve.data : null
+  const options = useMemo(
+    () => (responses ? planOptions(responses.map((r, i) => ({ preset: PRESETS[i], result: r.result }))) : []),
+    [responses],
+  )
+  const selected = options.find((o) => o.presets.includes(picked)) ?? options[0] ?? null
+  const result: ReorderResult | null = selected?.result ?? null
+  const locked = responses?.some((r) => r.locked) ?? false
+  const loading = solve.isPending
+  const applied = snapshot !== null
+
+  // Solve once, as the panel appears, against the board as it stood. Not keyed
+  // on `day`, which changes when the proposal is applied — the options on screen
+  // must keep describing the plan they were solved from, which Undo restores.
+  useEffect(() => {
+    runSolve(day)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runSolve])
+
+  const changedRings = (result?.rings ?? []).filter((r) => r.changed)
+  const unchangedRings = (result?.rings ?? []).filter((r) => !r.changed)
+
+  function applyAll() {
+    if (changedRings.some((r) => !r.after)) {
+      showProGate('Auto-ordering is a Pro feature. Join the beta to apply it.')
+      return
+    }
+    let rings = day.rings
+    for (const r of changedRings) rings = applyRingOrder(rings, r.ringNumber, r.after!)
+    setSnapshot(day)
+    onDayChange(recalculateDayPlan({ ...day, rings }, timing))
+  }
+
+  function undo() {
+    if (!snapshot) return
+    onDayChange(snapshot)
+    setSnapshot(null)
+  }
+
+  // Classes by number, for naming the read-only diff. Membership never changes,
+  // so the current day serves whether or not the proposal is applied.
+  const classByNumber = new Map<number, Class>(
+    day.rings.flatMap((ring) => (ring.slots ?? []).map((s) => [s.class.number, s.class] as const)),
+  )
+
+  const removed = result ? result.clashesBefore - result.clashesAfter : 0
+
+  return (
+    <Sheet open onOpenChange={(o) => { if (!o) onClose() }}>
+      <SheetContent side="right" className="w-full sm:max-w-md flex flex-col">
+        <SheetHeader>
+          <SheetTitle className="flex items-center gap-2">
+            <Sparkles size={16} className="text-primary" />
+            Auto-order rings
+          </SheetTitle>
+          <SheetDescription>
+            Reorders classes within each ring. Ring assignments, judges, entry totals and
+            finish times never change.
+          </SheetDescription>
+        </SheetHeader>
+
+        <div className="flex-1 min-h-0 overflow-y-auto px-4 pb-4 flex flex-col gap-5">
+          {loading && (
+            <p className="text-sm text-muted-foreground">Working out the options…</p>
+          )}
+
+          {responses && options.length === 0 && (
+            <p className="text-sm text-muted-foreground">
+              Nothing to change — no reordering of this day beats the current plan on clashes or
+              waiting time.
+            </p>
+          )}
+
+          {/* The trade-off, as the real plans on offer for this day. Locked
+              while a plan is applied: switching then would mean undoing first. */}
+          {options.length > 1 && (
+            <fieldset className="flex flex-col gap-1.5" disabled={applied}>
+              <legend className="text-sm font-medium mb-1">Choose a plan</legend>
+              <p className="text-xs text-muted-foreground mb-1">
+                Fewer clashes spread each dog&apos;s classes further apart, so competitors wait longer
+                between runs.
+                {applied && ' Undo to choose a different plan.'}
+              </p>
+              {options.map((option, i) => {
+                const isSelected = option === selected
+                return (
+                  <label
+                    key={option.presets[0]}
+                    className={`flex items-center gap-3 rounded-md border px-3 py-2 text-sm cursor-pointer transition-colors has-[:disabled]:cursor-default has-[:disabled]:opacity-60 ${
+                      isSelected ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="plan-option"
+                      checked={isSelected}
+                      onChange={() => setPicked(option.presets[0])}
+                      className="accent-primary"
+                    />
+                    <span className="tabular-nums font-medium w-20 shrink-0">
+                      {option.result.clashesAfter} clash{option.result.clashesAfter !== 1 ? 'es' : ''}
+                    </span>
+                    <span className="tabular-nums text-muted-foreground flex-1">
+                      {waitingLabel(option.result)}
+                    </span>
+                    {i === 0 && <span className="text-xs text-muted-foreground">Fewest clashes</span>}
+                    {i === options.length - 1 && (
+                      <span className="text-xs text-muted-foreground">Shortest days</span>
+                    )}
+                  </label>
+                )
+              })}
+            </fieldset>
+          )}
+
+          {result && (
+            <>
+              {/* Headline — shown to everyone, including free accounts, so the
+                  number quoted is honest rather than a tease. */}
+              <div className="rounded-lg border p-3 flex flex-col gap-3">
+                <div className="flex items-baseline gap-2">
+                  <span className="text-2xl font-semibold tabular-nums">
+                    {result.clashesBefore} → {result.clashesAfter}
+                  </span>
+                  <span className="text-sm text-muted-foreground">
+                    clash{result.clashesAfter !== 1 ? 'es' : ''}
+                  </span>
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  {removed > 0
+                    ? `Removes ${removed} clash${removed !== 1 ? 'es' : ''}.`
+                    : 'No clashes can be removed by reordering.'}
+                  {daySpanPct(result) !== 0 &&
+                    ` Competitor waiting time ${daySpanPct(result) < 0 ? 'down' : 'up'} ${Math.abs(daySpanPct(result))}%.`}
+                </p>
+                {result.finishBefore !== result.finishAfter && (
+                  <p className="text-xs text-amber-700 dark:text-amber-500 flex items-start gap-1.5">
+                    <TriangleAlert size={13} className="mt-0.5 shrink-0" />
+                    Finish time changes {result.finishBefore} → {result.finishAfter}. A course was
+                    split across the ring and grouping it removed a rebuild.
+                  </p>
+                )}
+
+                {changedRings.length > 0 && !locked && (
+                  applied ? (
+                    <div className="flex items-center justify-between gap-3">
+                      <span className="text-sm flex items-center gap-1.5 font-medium">
+                        <Check size={14} className="text-primary" /> Applied to the plan
+                      </span>
+                      <Button size="sm" variant="outline" onClick={undo}>
+                        <Undo2 size={14} /> Undo
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button disabled={loading || !isPro} onClick={applyAll}>
+                      <Check size={14} /> Apply to {changedRings.length} ring
+                      {changedRings.length !== 1 ? 's' : ''}
+                    </Button>
+                  )
+                )}
+              </div>
+
+              {locked && (
+                <div className="rounded-lg border border-dashed p-3 flex flex-col gap-2">
+                  <p className="text-sm flex items-center gap-2 font-medium">
+                    <Lock size={14} /> Applying the new order needs Pro
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    The numbers above are real — that is what this plan would become.
+                  </p>
+                  <Button
+                    size="sm"
+                    onClick={() => showProGate('Auto-ordering is a Pro feature. Join the beta to apply it.')}
+                  >
+                    Join the beta
+                  </Button>
+                </div>
+              )}
+
+              {/* What moves, read-only. Deliberately no per-ring clash counts:
+                  a clash belongs to a pair of rings, so a per-ring figure would
+                  depend on what the other rings do. */}
+              {changedRings.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium">
+                    What {applied ? 'changed' : 'changes'} ({changedRings.length} ring
+                    {changedRings.length !== 1 ? 's' : ''})
+                  </h3>
+                  {changedRings.map((ring) => (
+                    <RingDiff key={ring.ringNumber} ring={ring} classByNumber={classByNumber} />
+                  ))}
+                  {unchangedRings.length > 0 && (
+                    <p className="text-xs text-muted-foreground">
+                      Unchanged: {unchangedRings.map((r) => `Ring ${r.ringNumber}`).join(', ')}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              {result.clashesAfter > 0 && result.unavoidable?.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <h3 className="text-sm font-medium">
+                    Can&apos;t be fixed by reordering ({result.unavoidable.length})
+                  </h3>
+                  <p className="text-xs text-muted-foreground">
+                    No order of either ring separates these — the only fix is moving a class to a
+                    different ring.
+                  </p>
+                  {result.unavoidable.map((clash, i) => (
+                    <div key={i} className="rounded-md border border-dashed p-2.5 text-xs">
+                      <span className="font-medium">
+                        Ring {clash.ringA} {clash.nameA}
+                      </span>
+                      <span className="text-muted-foreground"> clashes with </span>
+                      <span className="font-medium">
+                        Ring {clash.ringB} {clash.nameB}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </SheetContent>
+    </Sheet>
+  )
+}
+
+/**
+ * One ring's new running order, with where each moved class used to sit.
+ * Free-tier results carry no `after`, so they get the ring named and nothing
+ * more — the order itself is the Pro part.
+ */
+function RingDiff({ ring, classByNumber }: { ring: RingReorder; classByNumber: Map<number, Class> }) {
+  const { after, before } = ring
+  return (
+    <div className="rounded-md border p-2.5 flex flex-col gap-1.5">
+      <p className="text-sm font-medium">
+        Ring {ring.ringNumber}
+        {!ring.exact && <span className="text-xs text-muted-foreground font-normal"> · approximate</span>}
+      </p>
+      {after && (
+        <ol className="flex flex-col gap-0.5 text-xs">
+          {after.map((n, i) => {
+            const cls = classByNumber.get(n)
+            const was = before.indexOf(n)
+            const moved = was !== i
+            return (
+              <li key={n} className={`flex gap-2 ${moved ? '' : 'text-muted-foreground'}`}>
+                <span className="tabular-nums w-4 shrink-0 text-right">{i + 1}.</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {cls ? `#${cls.numberLabel ?? cls.number} ${cls.name}` : `#${n}`}
+                </span>
+                {moved && was >= 0 && (
+                  <span className="shrink-0 text-muted-foreground">was {ordinal(was + 1)}</span>
+                )}
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+function ordinal(n: number): string {
+  const tens = n % 100
+  if (tens >= 11 && tens <= 13) return `${n}th`
+  return `${n}${['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`
+}
+
+/** Change in competitor day-span, as a whole percentage of the current plan's. */
+function daySpanPct(r: ReorderResult): number {
+  if (r.daySpanBefore <= 0) return 0
+  return Math.round(((r.daySpanAfter - r.daySpanBefore) / r.daySpanBefore) * 100)
+}
+
+function waitingLabel(r: ReorderResult): string {
+  const pct = daySpanPct(r)
+  if (pct === 0) return 'waiting time unchanged'
+  return `waiting ${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`
+}
+
+/**
+ * Turns one result per weighting into the choices worth showing: plans with the
+ * same clash count and day-span are merged, and any plan that another plan — or
+ * the current one, left alone — beats on both counts is dropped. What remains
+ * runs from fewest clashes to shortest days.
+ */
+function planOptions(solved: { preset: OrderingPreset; result: ReorderResult }[]): PlanOption[] {
+  const merged: PlanOption[] = []
+  for (const { preset, result } of solved) {
+    const same = merged.find(
+      (o) =>
+        o.result.clashesAfter === result.clashesAfter &&
+        daySpanPct(o.result) === daySpanPct(result),
+    )
+    if (same) same.presets.push(preset)
+    else merged.push({ presets: [preset], result })
+  }
+
+  const current = solved[0]?.result
+  const beats = (a: { clashes: number; span: number }, b: { clashes: number; span: number }) =>
+    a.clashes <= b.clashes && a.span <= b.span && (a.clashes < b.clashes || a.span < b.span)
+  const point = (r: ReorderResult) => ({ clashes: r.clashesAfter, span: r.daySpanAfter })
+
+  const kept = merged.filter(
+    (o) =>
+      o.result.rings.some((r) => r.changed) &&
+      !merged.some((other) => other !== o && beats(point(other.result), point(o.result))) &&
+      !(current && beats({ clashes: current.clashesBefore, span: current.daySpanBefore }, point(o.result))),
+  )
+
+  // A dropped option hands its weightings to the option that beat it, so the
+  // default still resolves to something when 'balanced' itself is dropped.
+  for (const o of merged) {
+    if (kept.includes(o)) continue
+    const winner = kept
+      .filter((k) => beats(point(k.result), point(o.result)))
+      .sort((a, b) => a.result.clashesAfter - b.result.clashesAfter)[0]
+    winner?.presets.push(...o.presets)
+  }
+
+  return kept.sort(
+    (a, b) => a.result.clashesAfter - b.result.clashesAfter || a.result.daySpanAfter - b.result.daySpanAfter,
+  )
+}
