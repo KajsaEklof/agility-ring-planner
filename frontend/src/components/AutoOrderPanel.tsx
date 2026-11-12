@@ -10,7 +10,7 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import type { Class, DayPlan, ReorderResult, RingReorder, TimingConfig } from '../types'
+import type { Class, DayPlan, FinishReason, ReorderResult, RingReorder, TimingConfig } from '../types'
 import { optimiseDay, applyRingOrder, type OrderingPreset } from '../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import { recalculateDayPlan } from '../lib/timing'
@@ -213,13 +213,22 @@ export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Pr
                   {daySpanPct(result) !== 0 &&
                     ` Competitor waiting time ${daySpanPct(result) < 0 ? 'down' : 'up'} ${Math.abs(daySpanPct(result))}%.`}
                 </p>
-                {result.finishBefore !== result.finishAfter && (
-                  <p className="text-xs text-amber-700 dark:text-amber-500 flex items-start gap-1.5">
-                    <TriangleAlert size={13} className="mt-0.5 shrink-0" />
-                    Finish time changes {result.finishBefore} → {result.finishAfter}. A course was
-                    split across the ring and grouping it removed a rebuild.
-                  </p>
-                )}
+                {/* Per ring: the day's overall finish would hide a ring that
+                    isn't the last to finish. */}
+                {result.rings
+                  .filter((r) => r.finishBefore !== r.finishAfter)
+                  .map((r) => (
+                    <p
+                      key={r.ringNumber}
+                      className="text-xs text-amber-700 dark:text-amber-500 flex items-start gap-1.5"
+                    >
+                      <TriangleAlert size={13} className="mt-0.5 shrink-0" />
+                      <span>
+                        Ring {r.ringNumber} finishes {r.finishBefore} → {r.finishAfter}
+                        {finishReasonText(r.finishReasons)}
+                      </span>
+                    </p>
+                  ))}
 
                 {changedRings.length > 0 && !locked && (
                   applied ? (
@@ -405,4 +414,16 @@ function planOptions(solved: { preset: OrderingPreset; result: ReorderResult }[]
   return kept.sort(
     (a, b) => a.result.clashesAfter - b.result.clashesAfter || a.result.daySpanAfter - b.result.daySpanAfter,
   )
+}
+
+const FINISH_REASONS: Record<FinishReason, string> = {
+  courseGrouped: 'a course split across the ring now runs together, saving a rebuild',
+  lunchDropped: 'no class now ends between 11:00 and 13:00, so the lunch break no longer fits',
+  lunchAdded: 'a class now ends between 11:00 and 13:00, so the lunch break fits',
+}
+
+/** " — reason; reason." for a moved finish, or "." when the solver gave no reason. */
+function finishReasonText(reasons: FinishReason[] | undefined): string {
+  if (!reasons?.length) return '.'
+  return ` — ${reasons.map((r) => FINISH_REASONS[r]).join('; ')}.`
 }

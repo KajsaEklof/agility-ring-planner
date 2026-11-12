@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"testing"
 	"time"
 )
@@ -623,5 +624,120 @@ func TestReorderReanchorsLunchBreak(t *testing.T) {
 	}
 	if !got.Slots[*got.LunchBreakPosition].LunchBreakAfter {
 		t.Errorf("slot at the lunch position is not flagged LunchBreakAfter")
+	}
+}
+
+// boardClass builds a Graded class for in-memory boards, so the tests below run
+// without the gitignored fixtures.
+func boardClass(n int, h Height, typ ClassType, entries int) *Class {
+	return &Class{Number: n, Format: FormatGraded, Type: typ, Height: h, Grades: []int{1, 2}, Entries: entries}
+}
+
+func boardRing(number int, classes ...*Class) *Ring {
+	r := &Ring{Number: number, StartTimeStr: "08:30"}
+	for _, c := range classes {
+		r.Slots = append(r.Slots, &ClassSlot{Class: c})
+	}
+	return r
+}
+
+// The proposal is measured against the board as it stands. A ring whose heights
+// run in a non-canonical order, and that has nothing to gain from moving, must
+// be reported unchanged — not silently re-sorted into Lge/Int/Med/Sml.
+func TestReorderKeepsBoardOrderWhenNothingToGain(t *testing.T) {
+	ring := boardRing(1,
+		boardClass(1, HeightIntermediate, TypeAgility, 10),
+		boardClass(2, HeightLarge, TypeAgility, 10),
+		boardClass(3, HeightMedium, TypeAgility, 10),
+		boardClass(4, HeightSmall, TypeAgility, 10),
+	)
+	day := &DayPlan{Rings: []*Ring{ring}}
+
+	res, _ := Reorder(day, DefaultTiming(), ReorderOptions{ClashCountWeight: 50, DaySpanWeight: 0.3})
+
+	want := []int{1, 2, 3, 4}
+	rr := res.Rings[0]
+	if !sameOrder(rr.Before, want) {
+		t.Errorf("before = %v, want the board order %v", rr.Before, want)
+	}
+	if rr.Changed || !sameOrder(rr.After, want) {
+		t.Errorf("after = %v (changed=%v), want the board order %v unchanged", rr.After, rr.Changed, want)
+	}
+}
+
+// "Before" figures describe the board, including a course split across the ring
+// — so grouping it shows up as an earlier finish rather than being hidden in a
+// baseline that was already grouped.
+func TestReorderBeforeFiguresDescribeTheBoard(t *testing.T) {
+	tc := DefaultTiming()
+	ring := boardRing(1,
+		boardClass(1, HeightLarge, TypeAgility, 20),
+		boardClass(2, HeightLarge, TypeJumping, 20),
+		boardClass(3, HeightMedium, TypeAgility, 20), // same course as class 1, split away from it
+	)
+	day := &DayPlan{Rings: []*Ring{ring}}
+
+	board := RecalculateRing(ring, tc)
+	wantFinish := board[len(board)-1].EndTime.Format("15:04")
+
+	res, _ := Reorder(day, tc, ReorderOptions{ClashCountWeight: 50, DaySpanWeight: 0.3})
+
+	if res.FinishBefore != wantFinish {
+		t.Errorf("finish before = %s, want the board's %s", res.FinishBefore, wantFinish)
+	}
+	if !sameOrder(res.Rings[0].Before, []int{1, 2, 3}) {
+		t.Errorf("before = %v, want the board order [1 2 3]", res.Rings[0].Before)
+	}
+}
+
+// Every ring reports its own finish, so a change in a ring that is not the
+// day's last to finish is still visible.
+func TestReorderReportsFinishPerRing(t *testing.T) {
+	tc := DefaultTiming()
+	short := boardRing(1, boardClass(1, HeightLarge, TypeAgility, 10), boardClass(2, HeightLarge, TypeJumping, 10))
+	long := boardRing(2, boardClass(3, HeightSmall, TypeAgility, 60), boardClass(4, HeightSmall, TypeJumping, 60))
+	day := &DayPlan{Rings: []*Ring{short, long}}
+
+	res, _ := Reorder(day, tc, ReorderOptions{ClashCountWeight: 50, DaySpanWeight: 0.3})
+
+	for i, ring := range day.Rings {
+		board := RecalculateRing(ring, tc)
+		want := board[len(board)-1].EndStr()
+		if got := res.Rings[i].FinishBefore; got != want {
+			t.Errorf("ring %d finish before = %q, want %q", ring.Number, got, want)
+		}
+		if res.Rings[i].FinishAfter == "" {
+			t.Errorf("ring %d has no finish after", ring.Number)
+		}
+	}
+}
+
+func TestFinishReasons(t *testing.T) {
+	a1 := boardClass(1, HeightLarge, TypeAgility, 10)
+	b := boardClass(2, HeightLarge, TypeJumping, 10)
+	a2 := boardClass(3, HeightMedium, TypeAgility, 10) // same course as a1
+	slots := func(lunchAfter int, classes ...*Class) []*ClassSlot {
+		out := make([]*ClassSlot, len(classes))
+		for k, c := range classes {
+			out[k] = &ClassSlot{Class: c, LunchBreakAfter: k == lunchAfter}
+		}
+		return out
+	}
+
+	cases := []struct {
+		name          string
+		before, after []*ClassSlot
+		want          []string
+	}{
+		{"split course grouped", slots(-1, a1, b, a2), slots(-1, a1, a2, b), []string{FinishCourseGrouped}},
+		{"lunch no longer fits", slots(0, a1, a2, b), slots(-1, b, a1, a2), []string{FinishLunchDropped}},
+		{"lunch now fits", slots(-1, a1, a2, b), slots(1, b, a1, a2), []string{FinishLunchAdded}},
+		{"both", slots(0, a1, b, a2), slots(-1, a1, a2, b), []string{FinishCourseGrouped, FinishLunchDropped}},
+		{"nothing structural", slots(-1, a1, a2, b), slots(-1, b, a1, a2), nil},
+	}
+	for _, tc := range cases {
+		if got := finishReasons(tc.before, tc.after); !slices.Equal(got, tc.want) {
+			t.Errorf("%s: got %v, want %v", tc.name, got, tc.want)
+		}
 	}
 }

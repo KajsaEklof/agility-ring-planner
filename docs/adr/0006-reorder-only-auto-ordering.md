@@ -27,7 +27,7 @@ Pinned classes are hard anchors that split a ring into independently permutable 
 
 Clashes are priced by **count**, not minutes: shaving an overlap from 12 minutes to 8 helps no competitor. The two goals genuinely conflict — classes a dog could enter are exactly the ones that must not overlap, so removing clashes spreads a competitor's runs further across the day. Pure clash minimisation costs roughly 20% more competitor day-span.
 
-Each ring is solved exhaustively (up to a candidate cap) inside a coordinate descent across rings, from the manager's order plus 8 randomised restarts with a fixed seed, so a plan always solves the same way. Clashes that survive are *proved* unavoidable per ring and shown with the reason: only moving a class to another ring can fix them.
+Each ring is solved exhaustively (up to a candidate cap) inside a coordinate descent across rings, from the manager's order plus 8 randomised restarts with a fixed seed, so a plan always solves the same way. Everything is measured against the board exactly as the client sent it, unsaved drags included: that order is one of every ring's candidates and the descent's starting point, so the "before" figures describe the plan on screen and leaving a ring alone is always an option. The board is not always expressible as a block permutation — organisers do run a course's heights in a non-canonical order — so it is never normalised first. Clashes that survive are *proved* unavoidable per ring and shown with the reason: only moving a class to another ring can fix them.
 
 ### Runs in Go, gated by plan
 

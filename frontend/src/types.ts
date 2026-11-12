@@ -90,7 +90,15 @@ export interface RingReorder {
   blockCount: number
   candidates: number
   note?: string
+  /** When the ring's last class ends, on the board and under the proposal. */
+  finishBefore: string
+  finishAfter: string
+  /** Why the finish moved, when it did. */
+  finishReasons?: FinishReason[]
 }
+
+/** See the Finish* constants in schedule/reorder.go. */
+export type FinishReason = 'courseGrouped' | 'lunchDropped' | 'lunchAdded'
 
 /**
  * A clash that survived, with proof it cannot be reordered away: no ordering of
