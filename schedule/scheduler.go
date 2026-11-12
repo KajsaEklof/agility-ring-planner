@@ -66,29 +66,45 @@ func courseBlockKey(typ ClassType, grades []int) string {
 	return strings.Join([]string{string(typ), strings.Join(parts, ",")}, ":")
 }
 
-// groupIntoCourseBlocks partitions G/C/ABC classes into course blocks. Anysize
-// classes are returned separately; each becomes its own singleton
-// block later, since each open class is its own one-off course.
-func groupIntoCourseBlocks(classes []*Class) (blocks []*CourseBlock, open []*Class) {
-	blockMap := make(map[string]*CourseBlock)
-	var order []string
+// courseBlocks groups classes into course blocks in first-appearance order. Each
+// Anysize class becomes its own singleton block at the position it appears,
+// since each is a one-off course. This is the only place course identity is
+// applied to a class list — see courseBlockKey.
+//
+// Note this GROUPS: two classes of one course sitting apart in the input end up
+// in the same block, which removes a course change.
+func courseBlocks(classes []*Class) []*CourseBlock {
+	byKey := make(map[string]*CourseBlock)
+	out := make([]*CourseBlock, 0, len(classes))
 
-	for _, cls := range classes {
-		if cls.IsOpen() {
-			open = append(open, cls)
+	for _, c := range classes {
+		if c.IsOpen() {
+			out = append(out, singletonBlock(c))
 			continue
 		}
-		key := courseBlockKey(cls.Type, cls.Grades)
-		if _, ok := blockMap[key]; !ok {
-			blockMap[key] = &CourseBlock{Key: key, Format: cls.Format, Type: cls.Type, Grades: cls.Grades}
-			order = append(order, key)
+		key := courseBlockKey(c.Type, c.Grades)
+		b, ok := byKey[key]
+		if !ok {
+			b = &CourseBlock{Key: key, Format: c.Format, Type: c.Type, Grades: c.Grades}
+			byKey[key] = b
+			out = append(out, b)
 		}
-		blockMap[key].Classes = append(blockMap[key].Classes, cls)
+		b.Classes = append(b.Classes, c)
 	}
-	for _, key := range order {
-		blocks = append(blocks, blockMap[key])
+	return out
+}
+
+// groupIntoCourseBlocks is courseBlocks for the v1 generator, which wants the
+// G/C/ABC course blocks and the Anysize classes apart.
+func groupIntoCourseBlocks(classes []*Class) (blocks []*CourseBlock, open []*Class) {
+	for _, b := range courseBlocks(classes) {
+		if b.Classes[0].IsOpen() {
+			open = append(open, b.Classes[0])
+		} else {
+			blocks = append(blocks, b)
+		}
 	}
-	return
+	return blocks, open
 }
 
 func singletonBlock(c *Class) *CourseBlock {
@@ -648,11 +664,8 @@ func evaluate(layouts []ringLayout, tc TimingConfig, start time.Time, w Weights,
 		for b := a + 1; b < len(slotsByRing); b++ {
 			for _, sa := range slotsByRing[a] {
 				for _, sb := range slotsByRing[b] {
-					if !sa.Class.ConflictsWith(sb.Class) {
-						continue
-					}
-					if m := overlapMinutes(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime); m > 0 {
-						cost += w.ClashMinute * m
+					if slotsClash(sa, sb) {
+						cost += w.ClashMinute * overlapMinutes(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime)
 					}
 				}
 			}
@@ -868,8 +881,7 @@ func detectClashes(rings []*Ring) []Clash {
 		for j := i + 1; j < len(rings); j++ {
 			for _, sa := range rings[i].Slots {
 				for _, sb := range rings[j].Slots {
-					if sa.Class.ConflictsWith(sb.Class) &&
-						timeOverlap(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime) {
+					if slotsClash(sa, sb) {
 						clashes = append(clashes, Clash{
 							RingA: rings[i].Number, ClassA: sa.Class.Number, NameA: sa.Class.Name,
 							RingB: rings[j].Number, ClassB: sb.Class.Number, NameB: sb.Class.Name,

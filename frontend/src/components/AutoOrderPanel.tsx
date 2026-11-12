@@ -365,6 +365,26 @@ function daySpanPct(r: ReorderResult): number {
   return Math.round(((r.daySpanAfter - r.daySpanBefore) / r.daySpanBefore) * 100)
 }
 
+/**
+ * Whether two results are the same plan: every ring in the same order. Free-tier
+ * results carry no orders, so for them equal exact numbers stand in — two plans
+ * the manager cannot tell apart are shown once.
+ */
+function samePlan(a: ReorderResult, b: ReorderResult): boolean {
+  if (
+    a.clashesAfter !== b.clashesAfter ||
+    a.clashMinutesAfter !== b.clashMinutesAfter ||
+    a.daySpanAfter !== b.daySpanAfter
+  ) {
+    return false
+  }
+  return a.rings.every((ring, i) => {
+    const other = b.rings[i]?.after
+    if (!ring.after || !other) return true
+    return ring.after.length === other.length && ring.after.every((n, k) => n === other[k])
+  })
+}
+
 function waitingLabel(r: ReorderResult): string {
   const pct = daySpanPct(r)
   if (pct === 0) return 'waiting time unchanged'
@@ -372,19 +392,19 @@ function waitingLabel(r: ReorderResult): string {
 }
 
 /**
- * Turns one result per weighting into the choices worth showing: plans with the
- * same clash count and day-span are merged, and any plan that another plan — or
- * the current one, left alone — beats on both counts is dropped. What remains
- * runs from fewest clashes to shortest days.
+ * Turns one result per weighting into the choices worth showing: identical
+ * plans are merged, and any plan that another plan — or the current one, left
+ * alone — beats on both counts is dropped. What remains runs from fewest
+ * clashes to shortest days.
+ *
+ * Only identical plans merge. Two different plans whose numbers merely round
+ * the same stay separate, so neither is hidden behind the other's label and the
+ * comparison below decides between them on exact numbers.
  */
 function planOptions(solved: { preset: OrderingPreset; result: ReorderResult }[]): PlanOption[] {
   const merged: PlanOption[] = []
   for (const { preset, result } of solved) {
-    const same = merged.find(
-      (o) =>
-        o.result.clashesAfter === result.clashesAfter &&
-        daySpanPct(o.result) === daySpanPct(result),
-    )
+    const same = merged.find((o) => samePlan(o.result, result))
     if (same) same.presets.push(preset)
     else merged.push({ presets: [preset], result })
   }

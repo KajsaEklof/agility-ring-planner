@@ -3,6 +3,7 @@ package schedule
 import (
 	"math/rand"
 	"sort"
+	"strconv"
 	"time"
 )
 
@@ -179,33 +180,9 @@ type ReorderResult struct {
 // Blocks within a ring
 // ============================================================================
 
-// ringBlocks groups a ring's classes into course blocks in first-appearance
-// order. Open (Anysize) classes each become their own singleton block, kept at
-// the position they appear, since each is a one-off course.
-//
-// Note this GROUPS: if the imported ring had two classes of one course sitting
-// apart, they become adjacent, which removes a course change. That is the one
-// way the solve can alter a ring's duration.
+// ringBlocks groups a ring's classes into course blocks, in board order.
 func ringBlocks(ring *Ring) []*CourseBlock {
-	byKey := make(map[string]*CourseBlock)
-	out := make([]*CourseBlock, 0, len(ring.Slots))
-
-	for _, s := range ring.Slots {
-		c := s.Class
-		if c.IsOpen() {
-			out = append(out, singletonBlock(c))
-			continue
-		}
-		key := courseBlockKey(c.Type, c.Grades)
-		b, ok := byKey[key]
-		if !ok {
-			b = &CourseBlock{Key: key, Format: c.Format, Type: c.Type, Grades: c.Grades}
-			byKey[key] = b
-			out = append(out, b)
-		}
-		b.Classes = append(b.Classes, c)
-	}
-	return out
+	return courseBlocks(slotsToClasses(ring.Slots))
 }
 
 // snakeHeightOrder is descending physical jump height: Large 600, Intermediate
@@ -476,11 +453,8 @@ func permutations(n int) [][]int {
 func clashesBetween(a, b []*ClassSlot) (mins float64, count int) {
 	for _, sa := range a {
 		for _, sb := range b {
-			if !sa.Class.ConflictsWith(sb.Class) {
-				continue
-			}
-			if m := overlapMinutes(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime); m > 0 {
-				mins += m
+			if slotsClash(sa, sb) {
+				mins += overlapMinutes(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime)
 				count++
 			}
 		}
@@ -958,8 +932,7 @@ func proveUnavoidable(rings []*Ring, e solveEnv) []UnavoidableClash {
 						continue
 					}
 					for _, sb := range rings[j].Slots {
-						if sa.Class.ConflictsWith(sb.Class) &&
-							timeOverlap(sa.StartTime, sa.EndTime, sb.StartTime, sb.EndTime) {
+						if slotsClash(sa, sb) {
 							clear = false
 							break
 						}
@@ -987,7 +960,7 @@ func proveUnavoidable(rings []*Ring, e solveEnv) []UnavoidableClash {
 		}
 		out = append(out, UnavoidableClash{
 			Clash:  cl,
-			Reason: "no ordering of ring " + itoa(cl.RingA) + " or ring " + itoa(cl.RingB) + " clears this pair; the conflicting classes occupy their rings for the whole overlap window",
+			Reason: "no ordering of ring " + strconv.Itoa(cl.RingA) + " or ring " + strconv.Itoa(cl.RingB) + " clears this pair; the conflicting classes occupy their rings for the whole overlap window",
 		})
 	}
 	return out
@@ -1091,26 +1064,4 @@ func sameOrder(a, b []int) bool {
 		}
 	}
 	return true
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var buf [20]byte
-	i := len(buf)
-	for n > 0 {
-		i--
-		buf[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		buf[i] = '-'
-	}
-	return string(buf[i:])
 }

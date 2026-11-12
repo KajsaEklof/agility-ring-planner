@@ -32,22 +32,13 @@ type optimiseRequest struct {
 	FrozenRings []int `json:"frozenRings,omitempty"`
 
 	// ClashCountWeight prices one clash in minutes of competitor day-span, and
-	// DaySpanWeight scales day-span into the cost. Together they are the single
-	// "fewer clashes ↔ shorter days" control. Zero values fall back to the
-	// defaults below, which sit at the point where the result beats the imported
-	// plan on both axes.
+	// DaySpanWeight scales day-span into the cost. Together they are one point on
+	// the "fewer clashes ↔ shorter days" trade-off. Required: the weightings live
+	// only in ORDERING_PRESETS (frontend/src/lib/api.ts), so the server holds no
+	// copy that could drift from them.
 	ClashCountWeight float64 `json:"clashCountWeight,omitempty"`
 	DaySpanWeight    float64 `json:"daySpanWeight,omitempty"`
 }
-
-// Matches ORDERING_PRESETS.balanced in frontend/src/lib/api.ts — keep the two in
-// step. Measured on a real four-day show that imported with 94 clashes: this
-// pricing leaves 29 (69% removed) with competitor day-span 3.7% SHORTER than the
-// plan the manager arrived with, the only stop that improves both.
-const (
-	defaultClashCountWeight = 50.0
-	defaultDaySpanWeight    = 0.30
-)
 
 type optimiseResponse struct {
 	Success bool `json:"success"`
@@ -75,13 +66,14 @@ func handleOptimise(w http.ResponseWriter, r *http.Request) {
 		timing = schedule.DefaultTiming()
 	}
 
+	if req.ClashCountWeight <= 0 && req.DaySpanWeight <= 0 {
+		writeJSON(w, errorResponse("clashCountWeight and daySpanWeight are required"))
+		return
+	}
+
 	opts := schedule.ReorderOptions{
 		ClashCountWeight: req.ClashCountWeight,
 		DaySpanWeight:    req.DaySpanWeight,
-	}
-	if opts.ClashCountWeight == 0 && opts.DaySpanWeight == 0 {
-		opts.ClashCountWeight = defaultClashCountWeight
-		opts.DaySpanWeight = defaultDaySpanWeight
 	}
 	if len(req.FrozenRings) > 0 {
 		opts.FrozenRings = make(map[int]bool, len(req.FrozenRings))

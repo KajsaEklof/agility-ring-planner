@@ -17,12 +17,24 @@ const (
 	FormatABC      ClassFormat = "ABC"
 )
 
-// IsOpen returns true for Anysize classes only.
-// Anysize dogs are a separate registration pool and cannot enter graded classes.
-// ABC is not open either — it carries a height and is grouped into courses like
-// a graded class — but it never clashes; see ConflictsWith.
+// IsOpen returns true for Anysize classes only: a separate registration pool
+// whose dogs cannot enter graded classes, each class its own one-off course.
+// It governs course grouping and competitor day-span, not clashes — whether a
+// class clashes is NeverClashes.
 func (f ClassFormat) IsOpen() bool {
 	return f == FormatAnysize
+}
+
+// NeverClashes is the single Go definition of which formats are exempt from
+// clash detection. Mirrored by classesConflict in frontend/src/lib/timing.ts and
+// checked against it by npm run check:timing-parity.
+//
+//   - Anysize: a separate entry pool, so no dog is entered in both.
+//   - ABC (Anything But Collie): a dog could enter an ABC class and a graded
+//     class at the same height and grade, but that overlap is too narrow to
+//     constrain the plan with — a product decision, not an eligibility rule.
+func (f ClassFormat) NeverClashes() bool {
+	return f == FormatAnysize || f == FormatABC
 }
 
 type ClassType string
@@ -90,18 +102,11 @@ func (c *Class) GradeLabel() string {
 }
 
 // ConflictsWith returns true if two classes could be entered by the same dog,
-// meaning they cannot run simultaneously without causing a clash.
-// Anysize classes are excluded — they have a separate registration pool.
-// ABC classes are excluded too.
+// meaning they cannot run simultaneously without causing a clash: neither
+// format is exempt (NeverClashes), same height, and overlapping grades. This is
+// the whole clash rule on the Go side; slotsClash adds the time overlap.
 func (a *Class) ConflictsWith(b *Class) bool {
-	if a.IsOpen() || b.IsOpen() {
-		return false
-	}
-	// ABC (Anything But Collie) never clashes. A dog could in principle enter an
-	// ABC class and a graded class at the same height and grade, but that is too
-	// narrow a case to constrain the plan with — a product decision, not an
-	// eligibility rule. Mirrored in frontend/src/lib/timing.ts.
-	if a.Format == FormatABC || b.Format == FormatABC {
+	if a.Format.NeverClashes() || b.Format.NeverClashes() {
 		return false
 	}
 	if a.Height != b.Height {
@@ -218,6 +223,12 @@ func (tc TimingConfig) RunDuration(entries int, classType ClassType) time.Durati
 // timeOverlap returns true if [as,ae) and [bs,be) overlap.
 func timeOverlap(as, ae, bs, be time.Time) bool {
 	return as.Before(be) && bs.Before(ae)
+}
+
+// slotsClash is the one definition of a clash: the same dog could be entered in
+// both classes, and they run at overlapping times.
+func slotsClash(a, b *ClassSlot) bool {
+	return a.Class.ConflictsWith(b.Class) && timeOverlap(a.StartTime, a.EndTime, b.StartTime, b.EndTime)
 }
 
 // ---- ClassSlot ----

@@ -12,13 +12,62 @@ import (
 // minutes). Nothing in either language catches that on its own.
 //
 // TestWriteParityFixture emits rings covering the awkward cases together with
-// Go's computed times. frontend/scripts/check-timing-parity.ts feeds the same
-// rings through recalculateRing and asserts the results are identical.
+// Go's computed times, plus pairs of classes and whether they clash.
+// frontend/scripts/check-timing-parity.ts feeds the same rings through
+// recalculateRing and the same pairs through classesConflict, and asserts the
+// results are identical.
 //
 //	go test ./schedule/ -run TestWriteParityFixture
 //	cd frontend && npm run check:timing-parity
 
 const parityFixturePath = "../testdata/timing_parity.json"
+
+// clashCase is one pair of classes and whether they clash. The rule exists in
+// both languages — the board detects clashes in the browser, the solver in Go —
+// so the fixture is what keeps the two from drifting apart.
+type clashCase struct {
+	Name     string `json:"name"`
+	A        *Class `json:"a"`
+	B        *Class `json:"b"`
+	Expected bool   `json:"expected"`
+}
+
+func classOf(number int, format ClassFormat, height Height, grades ...int) *Class {
+	return &Class{Number: number, Format: format, Type: TypeJumping, Height: height, Grades: grades}
+}
+
+// clashCases is the clash rule written down as a table. Go must agree with it
+// before the fixture is written, so the fixture never just records a bug.
+func clashCases(t *testing.T) []clashCase {
+	t.Helper()
+	cases := []struct {
+		name string
+		a, b *Class
+		want bool
+	}{
+		{"graded, same height, overlapping grades", classOf(1, FormatGraded, HeightLarge, 1, 2, 3), classOf(2, FormatGraded, HeightLarge, 3, 4), true},
+		{"graded, same height, separate grades", classOf(1, FormatGraded, HeightLarge, 1, 2), classOf(2, FormatGraded, HeightLarge, 3, 4), false},
+		{"graded, different heights", classOf(1, FormatGraded, HeightLarge, 1, 2), classOf(2, FormatGraded, HeightMedium, 1, 2), false},
+		{"graded and combined, overlapping grades", classOf(1, FormatGraded, HeightLarge, 1, 2), classOf(2, FormatCombined, HeightLarge, 2, 3), true},
+		{"combined and combined, overlapping grades", classOf(1, FormatCombined, HeightSmall, 6, 7), classOf(2, FormatCombined, HeightSmall, 5, 6, 7), true},
+		{"anysize never clashes", classOf(1, FormatAnysize, HeightAnysize), classOf(2, FormatGraded, HeightLarge, 1, 2), false},
+		{"anysize with anysize", classOf(1, FormatAnysize, HeightAnysize), classOf(2, FormatAnysize, HeightAnysize), false},
+		{"ABC without grades never clashes", classOf(1, FormatABC, HeightLarge), classOf(2, FormatGraded, HeightLarge, 1, 2), false},
+		{"ABC with overlapping grades never clashes", classOf(1, FormatABC, HeightLarge, 1, 2, 3), classOf(2, FormatCombined, HeightLarge, 1, 2), false},
+		{"ABC with ABC", classOf(1, FormatABC, HeightMedium, 1, 2), classOf(2, FormatABC, HeightMedium, 1, 2), false},
+		{"combined height is its own height", classOf(1, FormatGraded, Height("Int/Lge"), 1, 2), classOf(2, FormatGraded, HeightLarge, 1, 2), false},
+	}
+	out := make([]clashCase, 0, len(cases))
+	for _, c := range cases {
+		for _, pair := range [][2]*Class{{c.a, c.b}, {c.b, c.a}} {
+			if got := pair[0].ConflictsWith(pair[1]); got != c.want {
+				t.Errorf("%s: Go says clash=%v, want %v", c.name, got, c.want)
+			}
+		}
+		out = append(out, clashCase{Name: c.name, A: c.a, B: c.b, Expected: c.want})
+	}
+	return out
+}
 
 type parityCase struct {
 	Name     string       `json:"name"`
@@ -125,12 +174,17 @@ func TestWriteParityFixture(t *testing.T) {
 		cases[i].Expected = RecalculateRing(cases[i].Ring, cases[i].Timing)
 	}
 
-	data, err := json.MarshalIndent(map[string]any{"cases": cases}, "", "  ")
+	clashes := clashCases(t)
+	if t.Failed() {
+		t.FailNow()
+	}
+
+	data, err := json.MarshalIndent(map[string]any{"cases": cases, "clashes": clashes}, "", "  ")
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
 	}
 	if err := os.WriteFile(parityFixturePath, append(data, '\n'), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
 	}
-	t.Logf("wrote %d cases to %s", len(cases), parityFixturePath)
+	t.Logf("wrote %d timing cases and %d clash cases to %s", len(cases), len(clashes), parityFixturePath)
 }

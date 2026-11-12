@@ -137,12 +137,21 @@ export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   return { ...ring, slots: layoutRing(slots, startMins, timing, breakAfter, lb) }
 }
 
-// Anysize is a separate entry pool. ABC never clashes by product decision: the
-// only overlap is a dog entered in both at the same height and grade, too narrow
-// to constrain the plan with. Mirrors Class.ConflictsWith in schedule/model.go.
-function classesConflict(a: Class, b: Class): boolean {
-  if (a.format === 'Anysize' || b.format === 'Anysize') return false
-  if (a.format === 'ABC' || b.format === 'ABC') return false
+/**
+ * Formats exempt from clash detection. Anysize is a separate entry pool; ABC
+ * never clashes by product decision — the only overlap is a dog entered in both
+ * at the same height and grade, too narrow to constrain the plan with.
+ * Mirrors ClassFormat.NeverClashes in schedule/model.go.
+ */
+const NEVER_CLASHES: ReadonlySet<Class['format']> = new Set(['Anysize', 'ABC'])
+
+/**
+ * The whole clash rule on the client: whether the same dog could be entered in
+ * both classes. Mirrors Class.ConflictsWith in schedule/model.go; the two are
+ * checked against a shared table by npm run check:timing-parity.
+ */
+export function classesConflict(a: Class, b: Class): boolean {
+  if (NEVER_CLASHES.has(a.format) || NEVER_CLASHES.has(b.format)) return false
   if (a.height !== b.height) return false
   const ag = a.grades ?? [], bg = b.grades ?? []
   if (ag.length === 0 || bg.length === 0) return false

@@ -35,7 +35,7 @@ Each ring is solved exhaustively (up to a candidate cap) inside a coordinate des
 
 ### The manager chooses between real plans, then applies one whole
 
-The panel solves the day under each of the five `ORDERING_PRESETS` weightings in parallel, merges results with identical numbers, drops any result beaten on both clashes and day-span (including by leaving the plan alone), and lists what remains with its actual numbers. The default is whichever option the `balanced` weighting produced.
+The panel solves the day under each of the five `ORDERING_PRESETS` weightings in parallel, merges results that are the same plan (every ring in the same order — numbers that merely round the same are not enough), drops any result beaten on both clashes and day-span (including by leaving the plan alone), and lists what remains with its actual numbers. The default is whichever option the `balanced` weighting produced.
 
 The chosen plan is applied to every changed ring at once, with an Undo for the whole day while the panel is open. Before applying, the manager sees a read-only list of each ring's new running order. No per-ring clash counts are shown: a clash belongs to a pair of rings, so a per-ring figure would depend on what the other rings do.
 

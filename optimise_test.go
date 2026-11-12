@@ -34,6 +34,12 @@ func postOptimise(t *testing.T, body any, plan string) (*httptest.ResponseRecord
 	return rec, resp
 }
 
+// balanced sets ORDERING_PRESETS.balanced's weights, which the panel always sends.
+func balanced(r optimiseRequest) optimiseRequest {
+	r.ClashCountWeight, r.DaySpanWeight = 50, 0.3
+	return r
+}
+
 // realDay loads one day from the Agility Plaza test file.
 func realDay(t *testing.T) *schedule.DayPlan {
 	t.Helper()
@@ -49,10 +55,10 @@ func realDay(t *testing.T) *schedule.DayPlan {
 }
 
 func TestOptimiseRemovesClashes(t *testing.T) {
-	_, resp := postOptimise(t, optimiseRequest{
+	_, resp := postOptimise(t, balanced(optimiseRequest{
 		DayPlan: realDay(t),
 		Timing:  schedule.DefaultTiming(),
-	}, "pro")
+	}), "pro")
 
 	if !resp.Success {
 		t.Fatalf("expected success, got %+v", resp)
@@ -71,8 +77,8 @@ func TestOptimiseRemovesClashes(t *testing.T) {
 func TestOptimiseGatesOrderingsNotNumbers(t *testing.T) {
 	day := realDay(t)
 
-	_, free := postOptimise(t, optimiseRequest{DayPlan: day, Timing: schedule.DefaultTiming()}, "")
-	_, pro := postOptimise(t, optimiseRequest{DayPlan: realDay(t), Timing: schedule.DefaultTiming()}, "pro")
+	_, free := postOptimise(t, balanced(optimiseRequest{DayPlan: day, Timing: schedule.DefaultTiming()}), "")
+	_, pro := postOptimise(t, balanced(optimiseRequest{DayPlan: realDay(t), Timing: schedule.DefaultTiming()}), "pro")
 
 	if !free.Locked {
 		t.Error("free tier response is not marked locked")
@@ -116,11 +122,11 @@ func TestOptimiseRespectsFrozenRings(t *testing.T) {
 		want[i] = s.Class.Number
 	}
 
-	_, resp := postOptimise(t, optimiseRequest{
+	_, resp := postOptimise(t, balanced(optimiseRequest{
 		DayPlan:     day,
 		Timing:      schedule.DefaultTiming(),
 		FrozenRings: []int{frozen},
-	}, "pro")
+	}), "pro")
 
 	for _, r := range resp.Result.Rings {
 		if r.RingNumber != frozen {
@@ -147,5 +153,14 @@ func TestOptimiseRejectsEmptyRequest(t *testing.T) {
 	}
 	if rec.Code != http.StatusOK {
 		t.Errorf("errors are reported in the body, got status %d", rec.Code)
+	}
+}
+
+// The weightings live only in the frontend presets; a request without them is a
+// bug in the caller, not something to paper over with server-side defaults.
+func TestOptimiseRequiresWeights(t *testing.T) {
+	_, resp := postOptimise(t, optimiseRequest{DayPlan: realDay(t), Timing: schedule.DefaultTiming()}, "pro")
+	if resp.Success {
+		t.Error("expected a request without weights to be rejected")
 	}
 }

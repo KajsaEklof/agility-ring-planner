@@ -1,5 +1,6 @@
 /**
- * Cross-language check that the Go timing engine and timing.ts still agree.
+ * Cross-language check that the Go timing engine and clash rule still agree
+ * with timing.ts.
  *
  * schedule/scheduler.go is a hand port of src/lib/timing.ts, so the two can
  * drift apart the moment either is edited — and they already had, twice: pins
@@ -13,8 +14,8 @@
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join } from 'node:path'
-import { recalculateRing } from '../src/lib/timing.ts'
-import type { Ring, ClassSlot, TimingConfig } from '../src/types.ts'
+import { classesConflict, recalculateRing } from '../src/lib/timing.ts'
+import type { Class, Ring, ClassSlot, TimingConfig } from '../src/types.ts'
 
 interface ParityCase {
   name: string
@@ -23,10 +24,17 @@ interface ParityCase {
   expected: ClassSlot[]
 }
 
+interface ClashCase {
+  name: string
+  a: Class
+  b: Class
+  expected: boolean
+}
+
 const here = dirname(fileURLToPath(import.meta.url))
 const fixturePath = join(here, '../../testdata/timing_parity.json')
 
-let fixture: { cases: ParityCase[] }
+let fixture: { cases: ParityCase[]; clashes?: ClashCase[] }
 try {
   fixture = JSON.parse(readFileSync(fixturePath, 'utf8'))
 } catch {
@@ -77,9 +85,26 @@ for (const testCase of fixture.cases) {
   }
 }
 
+// The clash rule, both ways round: a clash is symmetric in both languages.
+const clashes = fixture.clashes ?? []
+if (clashes.length === 0) {
+  console.error('Fixture has no clash cases — regenerate it:  go test ./schedule/ -run TestWriteParityFixture')
+  process.exit(2)
+}
+for (const c of clashes) {
+  const got = [classesConflict(c.a, c.b), classesConflict(c.b, c.a)]
+  if (got.every((g) => g === c.expected)) {
+    console.log(`  ok    clash: ${c.name}`)
+  } else {
+    failed++
+    console.log(`  FAIL  clash: ${c.name}: go=${c.expected} ts=${got.join('/')}`)
+  }
+}
+
+const total = fixture.cases.length + clashes.length
 console.log()
 if (failed > 0) {
-  console.error(`${failed} of ${fixture.cases.length} cases diverge between Go and timing.ts`)
+  console.error(`${failed} of ${total} cases diverge between Go and timing.ts`)
   process.exit(1)
 }
-console.log(`Go and timing.ts agree on all ${fixture.cases.length} cases`)
+console.log(`Go and timing.ts agree on all ${total} cases`)

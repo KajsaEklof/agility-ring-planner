@@ -265,8 +265,8 @@ func parseClassText(text string) *Class {
 		}
 	}
 
-	// If the type name contains "anysize", mark as open format so clash detection
-	// ignores this class (it has its own separate entry pool).
+	// A type name containing "anysize" marks an Anysize class, whatever the
+	// height column said.
 	if strings.Contains(strings.ToLower(string(cls.Type)), "anysize") {
 		cls.Format = FormatAnysize
 	}
