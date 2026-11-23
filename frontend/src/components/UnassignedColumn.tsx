@@ -3,6 +3,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from '@dnd-
 import { CSS } from '@dnd-kit/utilities'
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
+import { COLUMN_MIN_PX } from '../lib/timeAxis'
 import type { Class } from '../types'
 
 function UnassignedCard({ cls }: { cls: Class }) {
@@ -28,7 +29,7 @@ function UnassignedCard({ cls }: { cls: Class }) {
       </div>
       {cls.grades && cls.grades.length > 0 && (
         <div className="mt-0.5">
-          {cls.format}{cls.grades[0]}–{cls.grades[cls.grades.length - 1]}
+          {cls.gradePrefix ?? cls.format}{cls.grades[0]}–{cls.grades[cls.grades.length - 1]}
           <span className="ml-1">· {cls.entries} entries</span>
         </div>
       )}
@@ -38,16 +39,32 @@ function UnassignedCard({ cls }: { cls: Class }) {
 
 interface Props {
   classes: Class[]
+  /** Index the active drag would land at, when unassigned is the target. */
+  dropIndex: number | null
   onClassesChange: (classes: Class[]) => void
 }
 
-export default function UnassignedColumn({ classes }: Props) {
+function DropLine() {
+  return <div className="h-0.5 -my-0.5 bg-primary rounded-full" />
+}
+
+export default function UnassignedColumn({ classes, dropIndex }: Props) {
   const items = classes ?? []
   const { setNodeRef, isOver } = useDroppable({ id: 'unassigned' })
 
+  // Sticky to the top of the board viewport: ring columns run ~1700px, so a
+  // fixed position here would leave the drop target a full board-length drag
+  // away whenever you are working late in the day. Horizontal pinning is handled
+  // by the left rail in DayPlanView, so this stays reachable at any scroll.
   return (
-    <div className="min-w-[220px] flex-shrink-0 w-56">
-      <Card className="h-full border-dashed">
+    <div
+      className="sticky top-0 self-start flex-shrink-0"
+      style={{ width: COLUMN_MIN_PX }}
+    >
+      {/* A real border rather than Card's default ring: a ring is an outset
+          box-shadow, and this column sits flush against the scroll container's
+          top-left origin, so overflow clips the 1px that falls outside. */}
+      <Card className="border border-dashed border-border ring-0">
         <CardHeader className="pb-2">
           <div className="flex items-center justify-between">
             <h3 className="font-semibold text-sm text-muted-foreground">Unassigned</h3>
@@ -67,8 +84,14 @@ export default function UnassignedColumn({ classes }: Props) {
                 <span className="text-xs text-muted-foreground">Drop here</span>
               </div>
             ) : (
-              items.map(cls => <UnassignedCard key={cls.number} cls={cls} />)
+              items.map((cls, i) => (
+                <div key={cls.number} className="space-y-1.5">
+                  {dropIndex === i && <DropLine />}
+                  <UnassignedCard cls={cls} />
+                </div>
+              ))
             )}
+            {dropIndex !== null && dropIndex >= items.length && items.length > 0 && <DropLine />}
           </SortableContext>
         </CardContent>
       </Card>

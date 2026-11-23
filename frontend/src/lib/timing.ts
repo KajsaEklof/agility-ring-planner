@@ -1,11 +1,11 @@
 import type { Class, ClassSlot, Ring, DayPlan, TimingConfig, Clash } from '../types'
 
-function toMins(hhmm: string): number {
+export function toMins(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number)
   return h * 60 + m
 }
 
-function toHHMM(mins: number): string {
+export function toHHMM(mins: number): string {
   const h = Math.floor(mins / 60) % 24
   const m = mins % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
@@ -29,71 +29,129 @@ function runDurationMins(cls: Class, timing: TimingConfig): number {
   return Math.ceil((cls.entries * secs) / 60)
 }
 
+const DAY_MINS = 24 * 60
+
+/**
+ * One forward pass over a ring, deriving each class's times from the one before
+ * it plus the required walk/change gap.
+ *
+ * A slot carrying `pinnedStart` re-anchors the pass at that wall-clock time and
+ * everything after flows on from there. Pinning later than the sequence would
+ * naturally reach simply stretches the gap — that is idle ring time, and valid.
+ * Pinning earlier than the previous class can finish is recorded in
+ * `pinOverrunMins` and still honoured: the plan is meant to show a conflict the
+ * user has created, not quietly refuse to represent it.
+ *
+ * `lunchAfter` is the slot index the break follows, or -1 for none.
+ */
+function layoutRing(
+  slots: ClassSlot[],
+  startMins: number,
+  timing: TimingConfig,
+  lunchAfter: number,
+  lunchMins: number,
+): ClassSlot[] {
+  let cur = startMins
+
+  return slots.map((slot, i) => {
+    let gap = i > 0 ? gapMins(slots[i - 1].class, slot.class, timing) : 0
+    let breakMins = 0
+
+    if (lunchAfter >= 0 && i === lunchAfter + 1) {
+      // Handlers walk the next course during the break, so the walk is waived.
+      // A course change still has to happen once the break ends.
+      gap = Math.max(0, gap - timing.walkMins)
+      breakMins = lunchMins
+    }
+
+    const earliest = i > 0 ? cur + gap + breakMins : cur
+
+    let start = earliest
+    let overrun = 0
+    if (slot.pinnedStart) {
+      start = toMins(slot.pinnedStart)
+      // A pin is a wall-clock time. On a ring that runs past midnight, read it
+      // forward from the ring's start rather than back into the small hours.
+      if (start < startMins) start += DAY_MINS
+      if (start < earliest) overrun = earliest - start
+    }
+
+    cur = start + runDurationMins(slot.class, timing)
+
+    return {
+      ...slot,
+      startTime: toHHMM(start),
+      endTime: toHHMM(cur),
+      gapMins: gap,
+      lunchBreakAfter: lunchAfter >= 0 && i === lunchAfter,
+      pinOverrunMins: overrun > 0 ? overrun : undefined,
+    }
+  })
+}
+
+/**
+ * Slot index the lunch break follows: the manually dragged position when set,
+ * otherwise the class boundary whose end time sits closest to 13:00. Returns -1
+ * when no boundary falls in the 11:00–13:00 window.
+ */
+function lunchPosition(ring: Ring, laid: ClassSlot[]): number {
+  const manual = ring.lunchBreakPosition
+  if (manual !== undefined && manual >= 0 && manual < laid.length - 1) return manual
+
+  const LUNCH = 13 * 60
+  const WINDOW_MIN = 11 * 60
+  const WINDOW_MAX = 13 * 60
+
+  let breakAfter = -1
+  let bestDist = Infinity
+  for (let i = 0; i < laid.length - 1; i++) {
+    const endMins = toMins(laid[i].endTime)
+    if (endMins < WINDOW_MIN || endMins > WINDOW_MAX) continue
+    const dist = Math.abs(endMins - LUNCH)
+    if (dist < bestDist) { bestDist = dist; breakAfter = i }
+  }
+  return breakAfter
+}
+
 export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {
   const slots = ring.slots ?? []
   if (slots.length === 0) return ring
 
-  let cur = toMins(ring.startTime ?? '09:00')
-
-  // First pass: compute times without lunch break
-  const raw: ClassSlot[] = slots.map((slot, i) => {
-    const gap = gapMins(i > 0 ? slots[i - 1].class : null, slot.class, timing)
-    if (i > 0) cur += gap
-    const start = cur
-    cur += runDurationMins(slot.class, timing)
-    return { ...slot, startTime: toHHMM(start), endTime: toHHMM(cur), gapMins: gap, lunchBreakAfter: false }
-  })
-
+  const startMins = toMins(ring.startTime ?? '09:00')
   const lb = timing.lunchBreakMins ?? 0
   const lunchActive = ring.lunchBreakEnabled ?? (lb > 0)
-  if (!lunchActive || lb <= 0 || raw.length < 2) return { ...ring, slots: raw }
 
-  let breakAfter: number
-
-  if (ring.lunchBreakPosition !== undefined && ring.lunchBreakPosition >= 0 && ring.lunchBreakPosition < raw.length - 1) {
-    // Manually positioned by drag — use directly
-    breakAfter = ring.lunchBreakPosition
-  } else {
-    // Auto-detect: boundary closest to 13:00, only within 11:00–13:00 window
-    const LUNCH = 13 * 60
-    const WINDOW_MIN = 11 * 60
-    const WINDOW_MAX = 13 * 60
-    breakAfter = -1
-    let bestDist = Infinity
-    for (let i = 0; i < raw.length - 1; i++) {
-      const endMins = toMins(raw[i].endTime)
-      if (endMins < WINDOW_MIN || endMins > WINDOW_MAX) continue
-      const dist = Math.abs(endMins - LUNCH)
-      if (dist < bestDist) { bestDist = dist; breakAfter = i }
-    }
-    if (breakAfter === -1) return { ...ring, slots: raw }
+  // Auto-detecting the lunch boundary needs times, and the times depend on the
+  // break. A provisional pass without the break resolves the circularity; the
+  // real layout is then a second pass with the break folded in as extra gap.
+  // Laying out twice rather than shifting a computed result is what keeps pins
+  // correct — a shift would drag pinned classes off their wall-clock times.
+  const provisional = layoutRing(slots, startMins, timing, -1, 0)
+  if (!lunchActive || lb <= 0 || provisional.length < 2) {
+    return { ...ring, slots: provisional }
   }
 
-  // Shift all slots after the break by the full lunch duration, then pull back
-  // by walkMins — handlers walk the course during lunch so the walk before the
-  // first class after the break is waived. Course-change time is retained.
-  const walk = timing.walkMins
-  const updated = raw.map((slot, i) => {
-    if (i === breakAfter) return { ...slot, lunchBreakAfter: true }
-    if (i === breakAfter + 1) return {
-      ...slot,
-      gapMins: Math.max(0, slot.gapMins - walk),
-      startTime: toHHMM(toMins(slot.startTime) + lb - walk),
-      endTime: toHHMM(toMins(slot.endTime) + lb - walk),
-    }
-    if (i > breakAfter) return {
-      ...slot,
-      startTime: toHHMM(toMins(slot.startTime) + lb - walk),
-      endTime: toHHMM(toMins(slot.endTime) + lb - walk),
-    }
-    return slot
-  })
+  const breakAfter = lunchPosition(ring, provisional)
+  if (breakAfter === -1) return { ...ring, slots: provisional }
 
-  return { ...ring, slots: updated }
+  return { ...ring, slots: layoutRing(slots, startMins, timing, breakAfter, lb) }
 }
 
-function classesConflict(a: Class, b: Class): boolean {
-  if (a.format === 'Anysize' || b.format === 'Anysize') return false
+/**
+ * Formats exempt from clash detection. Anysize is a separate entry pool; ABC
+ * never clashes by product decision — the only overlap is a dog entered in both
+ * at the same height and grade, too narrow to constrain the plan with.
+ * Mirrors ClassFormat.NeverClashes in schedule/model.go.
+ */
+const NEVER_CLASHES: ReadonlySet<Class['format']> = new Set(['Anysize', 'ABC'])
+
+/**
+ * The whole clash rule on the client: whether the same dog could be entered in
+ * both classes. Mirrors Class.ConflictsWith in schedule/model.go; the two are
+ * checked against a shared table by npm run check:timing-parity.
+ */
+export function classesConflict(a: Class, b: Class): boolean {
+  if (NEVER_CLASHES.has(a.format) || NEVER_CLASHES.has(b.format)) return false
   if (a.height !== b.height) return false
   const ag = a.grades ?? [], bg = b.grades ?? []
   if (ag.length === 0 || bg.length === 0) return false

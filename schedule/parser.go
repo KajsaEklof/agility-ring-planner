@@ -241,8 +241,12 @@ func parseClassText(text string) *Class {
 	// combined-height Anysize classes generically.
 	typeParts := parts[2:]
 	if len(typeParts) > 1 && isGradeToken(typeParts[len(typeParts)-1]) {
-		gradeStr := typeParts[len(typeParts)-1]
-		cls.Format = inferFormat(gradeStr, "")
+		gradeStr := strings.ToUpper(typeParts[len(typeParts)-1])
+		// The token is "C1-3", not a bare "C", so it goes in as the name — the
+		// explicit-format switch only matches bare letters, and passing it there
+		// silently read every Combined class as Graded.
+		cls.Format = inferFormat("", gradeStr)
+		cls.GradePrefix = gradeStr[:1]
 		cls.Grades = parseGrades(gradeStr)
 		typeParts = typeParts[:len(typeParts)-1]
 	}
@@ -253,8 +257,16 @@ func parseClassText(text string) *Class {
 		cls.Type = ClassType(strings.Join(typeParts, " ")) // preserve verbatim for special classes
 	}
 
-	// If the type name contains "anysize", mark as open format so clash detection
-	// ignores this class (it has its own separate entry pool).
+	// ABC sits after the height ("Int ABC Jumping"), so it lands in the type. The
+	// type is kept verbatim so export writes the name back unchanged.
+	for _, p := range typeParts {
+		if strings.EqualFold(p, "ABC") {
+			cls.Format = FormatABC
+		}
+	}
+
+	// A type name containing "anysize" marks an Anysize class, whatever the
+	// height column said.
 	if strings.Contains(strings.ToLower(string(cls.Type)), "anysize") {
 		cls.Format = FormatAnysize
 	}
