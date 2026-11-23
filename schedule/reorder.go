@@ -12,7 +12,7 @@ import (
 //
 // Ring membership is frozen. The only freedoms are the order of course blocks
 // within a ring, and whether each block runs its heights forward or reversed
-// (the "snaking" in docs/CONTEXT.md). Because blocks are atomic, a ring with b
+// (the "snaking" in GLOSSARY.md). Because blocks are atomic, a ring with b
 // blocks has exactly b-1 course changes whatever the order, so ring duration —
 // and therefore finish time and entry balance — is invariant. (The exception is
 // a board with one course split across the ring: grouping it removes a rebuild.)

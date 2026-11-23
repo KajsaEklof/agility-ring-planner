@@ -7,7 +7,7 @@ Accepted. Supersedes the decision in ADR 0002; its research finding still holds.
 
 ADR 0002 unwired the v1 optimiser because show managers arrive with a ring plan from Agility Plaza and do not want one generated from scratch. That finding is still true. What it left behind is an app that parses, displays and flags clashes, but cannot do anything about them — the manager fixes each clash by dragging cards and re-checking by eye.
 
-Real published plans (see `docs/CONTEXT.md`) show the ring *membership* organisers choose — which judge takes which classes, entry balance across rings — is deliberate and should not be touched. The *order* within a ring is much less deliberate, and order alone decides when classes run and therefore which cross-ring classes overlap.
+Real published plans (see `GLOSSARY.md`) show the ring *membership* organisers choose — which judge takes which classes, entry balance across rings — is deliberate and should not be touched. The *order* within a ring is much less deliberate, and order alone decides when classes run and therefore which cross-ring classes overlap.
 
 Measured on a real four-day Agility Plaza show (`testdata/ring-plan (13).xlsx`, 6–8 rings and ~1800 entries a day) that imports with 94 clashes: reordering alone takes it to between 9 and 47 depending on how much competitor waiting time it may trade, with one day reaching zero. Each day solves in 80–250 ms.
 
