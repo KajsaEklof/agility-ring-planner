@@ -2,7 +2,15 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!--
+      Favicon (the tab icon). Both files live in frontend/public/, which Vite
+      copies to the build output unchanged and serves under the "/app/" base,
+      so these hrefs become /app/favicon.svg and /app/apple-touch-icon.png in
+      the built page. Browsers that ask for /favicon.ico use the landing
+      page's copy at the site root.
+    -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Agility Ring Planner</title>
   </head>

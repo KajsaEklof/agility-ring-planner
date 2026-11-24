@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!--
+    Agility Ring Planner favicon: a heavy letter A that doubles as an agility
+    A-frame obstacle. The A is white on an ink tile, and the bottom of each leg
+    is painted contact-zone yellow, like the painted ends of a real A-frame's
+    ramps where a dog must put a paw. The colours are the `zone` (#f2c400) and
+    `ink` (#14161a) tokens from DESIGN.md, plus white for `paper`. They are
+    fixed rather than theme-aware: the dark tile would vanish on a dark browser
+    tab, so a thin yellow rim gives it an edge on any tab colour.
+
+    viewBox "0 0 32 32" means the drawing is a 32 by 32 grid that the browser
+    scales to whatever size it needs (16px tab, 32px bookmark, and so on).
+  -->
+
+  <!-- The tile: a rounded square inset 0.8 units so its 1.6-wide yellow rim is
+       not clipped by the edge of the viewBox. -->
+  <rect x="0.8" y="0.8" width="30.4" height="30.4" rx="6.4" fill="#14161a" stroke="#f2c400" stroke-width="1.6"/>
+
+  <!-- The A is a filled outline, not a font glyph, so it looks identical
+       everywhere. Path commands (capital = absolute point, H/V = horizontal or
+       vertical line to a coordinate, Z = close the shape):
+       M13.2 5.5 H18.8        the flat top (apex) of the A,
+       L27.5 26.5 H22         down the right leg to its flat foot,
+       L20.4 22.5 H11.6       up to the crossbar's underside and across,
+       L10 26.5 H4.5 Z        down the left leg's foot and back to the start.
+       The second shape (M16 11.3 ...) is the small triangular hole above the
+       crossbar. fill-rule="evenodd" makes an inner shape a hole rather than
+       a second solid. -->
+  <path d="M13.2 5.5H18.8L27.5 26.5H22L20.4 22.5H11.6L10 26.5H4.5ZM16 11.3 13.43 17.5H18.57Z" fill="#ffffff" fill-rule="evenodd"/>
+
+  <!-- The contact zones: the same A drawn again in yellow, but clipped to a
+       thin horizontal band (y from 23.2 down). A clipPath is a mask: only the
+       parts of a shape inside it are drawn, so just the bottom of each leg
+       shows yellow over the white. -->
+  <clipPath id="zones"><rect x="0" y="23.2" width="32" height="4"/></clipPath>
+  <path d="M13.2 5.5H18.8L27.5 26.5H22L20.4 22.5H11.6L10 26.5H4.5ZM16 11.3 13.43 17.5H18.57Z" fill="#f2c400" fill-rule="evenodd" clip-path="url(#zones)"/>
+</svg>

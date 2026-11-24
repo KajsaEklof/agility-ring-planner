@@ -8,6 +8,22 @@
     <meta name="color-scheme" content="light dark" />
 
     <!--
+      Favicon: the small icon shown in the browser tab and bookmarks. The files
+      sit beside this page and are served from the site root by the Go server.
+      - favicon.svg is the source drawing. Modern browsers take it and scale it
+        crisply to any size.
+      - favicon.ico (16, 32 and 48px bitmaps in one file) is for browsers that
+        cannot use SVG icons. Declaring sizes="32x32" on it matters: without a
+        size, Chrome treats the .ico as "any size" and prefers it over the SVG,
+        so the sharper SVG would never be used.
+      - apple-touch-icon.png (180 by 180px, no rounded corners because iOS adds
+        them) is what an iPhone uses for "Add to Home Screen".
+    -->
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+
+    <!--
       Theme bootstrap. It runs before any CSS is painted so the page never
       flashes the wrong theme.
       - It reads the visitor's saved choice from localStorage (key "themeMode",
