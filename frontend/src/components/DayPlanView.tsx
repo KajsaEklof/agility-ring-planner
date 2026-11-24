@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { PlusCircle, Sparkles } from 'lucide-react'
+import { PanelBottom, PanelRight, PlusCircle, Sparkles } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -17,7 +17,7 @@ import {
   type DragEndEvent,
 } from '@dnd-kit/core'
 import { Button } from '@/components/ui/button'
-import { TooltipProvider } from '@/components/ui/tooltip'
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import type { DayPlan, TimingConfig, ClassSlot, Class, Ring } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import {
@@ -33,6 +33,11 @@ import {
   type DayBounds,
 } from '../lib/timeAxis'
 import { ClassCardDisplay } from './ClassCard'
+import ClashTag from './ClashTag'
+import ClashList from './ClashList'
+import type { MoveAction, MoveTargetRing } from './MoveMenu'
+import { clashCountText, clashDetails, clashPairSentence, type ClashDetail } from '../lib/clashes'
+import { classLabel } from '../lib/classLabel'
 import RingColumn from './RingColumn'
 import UnassignedColumn from './UnassignedColumn'
 import RingEditDialog from './RingEditDialog'
@@ -284,6 +289,213 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
 
   const totalClashes = currentDay.clashes?.length ?? 0
 
+  // ---- clash list, "Next clash" and the spoken announcement -------------------
+
+  // The day's clashes in readable form (both classes, rings, times, overlap).
+  // `useMemo` caches the result until `currentDay` changes, so it is not rebuilt
+  // on every pointer-move re-render.
+  const details = useMemo(() => clashDetails(currentDay), [currentDay])
+
+  const [clashListOpen, setClashListOpen] = useState(false)
+  // The class numbers whose cards carry the heavy outline right now, e.g.
+  // Set {12, 14} after choosing the pair "#12 and #14". Empty when none.
+  const [focusedClassNums, setFocusedClassNums] = useState<ReadonlySet<number>>(new Set())
+  // Which clash "Next clash" shows next, 0 for the first. Wraps round at the end.
+  const [clashCursor, setClashCursor] = useState(0)
+  const focusTimerRef = useRef<number | null>(null)
+  // The clash-count button that opens the list, so focus can return to it when
+  // the list closes (the list, and the close button inside it, then disappear).
+  const clashToggleRef = useRef<HTMLButtonElement>(null)
+
+  // Text for the screen-reader-only live region (`role="status"`), e.g. "3
+  // clashes, was 5". A live region is an element whose changes a screen reader
+  // reads out without the user moving focus to it.
+  const [announcement, setAnnouncement] = useState('')
+  const [prevClashCount, setPrevClashCount] = useState(totalClashes)
+  // React's documented way to react to a changed value is to compare during
+  // render and set state right there (React re-renders at once, before showing
+  // anything), rather than in an effect, which would cost an extra paint. Runs
+  // after a move, an Auto-order apply, an undo or a timing change, whichever
+  // altered the clash count. It stays silent on first load, when the previous
+  // and current counts are equal.
+  if (totalClashes !== prevClashCount) {
+    setPrevClashCount(totalClashes)
+    setAnnouncement(`${clashCountText(totalClashes)}, was ${prevClashCount}`)
+  }
+
+  // A visible confirmation for sighted users when this day reaches zero clashes
+  // (the spoken announcement above reaches only screen-reader users, and the
+  // red count simply vanishing is easy to miss). Deliberately limited to the
+  // moment a day clears: a toast on every change would be noise during a long
+  // session of moves.
+  //
+  // This is an effect rather than part of the render-time check above because
+  // showing a toast is a side effect on something outside React, and React may
+  // run render code more than once. The ref remembers the previous count
+  // between renders without causing a re-render itself; it starts equal to the
+  // current count, so opening a plan that is already clash-free shows nothing.
+  const prevClashCountRef = useRef(totalClashes)
+  useEffect(() => {
+    const previous = prevClashCountRef.current
+    prevClashCountRef.current = totalClashes
+    if (previous > 0 && totalClashes === 0) {
+      toast.success(`No clashes on this day, was ${previous}`, {
+        // The product never promises a clash-free show, so the toast says what
+        // is true now and what can still change.
+        description: 'Withdrawals and other changes on the day can still cause new ones.',
+        duration: 6000,
+      })
+    }
+  }, [totalClashes])
+
+  // Drop the outline timer if the day is unmounted (e.g. a tab switch) so it
+  // cannot try to update a component that no longer exists.
+  useEffect(() => () => {
+    if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current)
+  }, [])
+
+  /**
+   * Point the board at one clash: outline both cards, scroll them into view,
+   * and say which pair it is. The outline fades after a few seconds so a stale
+   * highlight never lingers on a board the organiser has moved on from.
+   *
+   * `position` is "2 of 5" style context, passed only by "Next clash".
+   *
+   * Scrolling is instant (`behavior: 'auto'`) rather than animated: two
+   * back-to-back smooth scrolls cancel each other, and instant also respects
+   * anyone who has asked their system for reduced motion.
+   */
+  function showClash(detail: ClashDetail, position?: string) {
+    setFocusedClassNums(new Set([detail.a.classNumber, detail.b.classNumber]))
+    setAnnouncement(`${position ? `Clash ${position}: ` : 'Clash: '}${clashPairSentence(detail)}`)
+
+    const board = boardRef.current
+    // Both classes run during the overlap, so once the first card is centred
+    // the second is at most a class-length away; a second "nearest" scroll
+    // brings it into view without undoing the first.
+    board
+      ?.querySelector(`[data-class-number="${detail.a.classNumber}"]`)
+      ?.scrollIntoView({ block: 'center', inline: 'nearest', behavior: 'auto' })
+    board
+      ?.querySelector(`[data-class-number="${detail.b.classNumber}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'auto' })
+
+    if (focusTimerRef.current !== null) window.clearTimeout(focusTimerRef.current)
+    focusTimerRef.current = window.setTimeout(() => setFocusedClassNums(new Set()), 6000)
+  }
+
+  /** Show the clash after the last one shown, wrapping to the first. */
+  function showNextClash() {
+    if (details.length === 0) return
+    const i = clashCursor % details.length
+    showClash(details[i], `${i + 1} of ${details.length}`)
+    setClashCursor(i + 1)
+  }
+
+  // ---- moving a class without dragging (the Move menu) -----------------------
+
+  // Every ring as a name and number, handed to each card's Move menu as the
+  // list of places a class can go. Cached until the rings change.
+  const moveTargets = useMemo<MoveTargetRing[]>(
+    () => currentDay.rings.map(r => ({ number: r.number, name: r.name })),
+    [currentDay.rings],
+  )
+
+  // Whether the organiser has dismissed the "you can move a class" hint. Kept in
+  // the browser's localStorage (a small key/value store that survives reloads)
+  // so it is shown once per browser rather than on every plan. Reading storage
+  // can throw (e.g. in a private window with storage blocked), so every access
+  // is wrapped in try/catch and the hint then simply shows each time.
+  const MOVE_HINT_KEY = 'ring-planner:move-hint-dismissed:v1'
+  const [moveHintDismissed, setMoveHintDismissed] = useState(() => {
+    try { return localStorage.getItem(MOVE_HINT_KEY) === '1' } catch { return false }
+  })
+  /** Hide the hint and remember that in the browser. Also called after the first successful move, since that shows the hint has done its job. */
+  function dismissMoveHint() {
+    setMoveHintDismissed(true)
+    try { localStorage.setItem(MOVE_HINT_KEY, '1') } catch { /* storage unavailable: hint will reappear next visit */ }
+  }
+
+  /**
+   * Carry out a choice from a card's Move menu. It does what a drag would, with
+   * these differences, all so the result is predictable from the menu wording:
+   * - "Move to <ring>" and "Place in <ring>" put the class at the END of that
+   *   ring (a drag lets you pick the spot; the menu says "at the end").
+   * - A pinned class has its pin released, because a pin holds a clock time and
+   *   the menu moves by position, not by time. The toast says so.
+   * - The toast offers Undo, valid only while nothing else has changed since.
+   */
+  function moveClass(classNumber: number, action: MoveAction) {
+    const day = currentDay
+    const fromId = findContainerId(day, classNumber)
+    const before = findActiveSlot(day, classNumber)
+    if (!fromId || !before) return
+    const label = classLabel(before.class)
+
+    let toId: ContainerId = fromId
+    let index: number
+    let summary: string
+
+    if (action.kind === 'earlier' || action.kind === 'later') {
+      const ring = day.rings.find(r => `ring-${r.number}` === fromId)
+      const slots = ring?.slots ?? []
+      const at = slots.findIndex(s => s.class.number === classNumber)
+      // The index is into the ring *after* the class is lifted out, which is
+      // how applyMove reads it: one place up is at-1, one place down is at+1.
+      index = action.kind === 'earlier' ? at - 1 : at + 1
+      if (!ring || at === -1 || index < 0 || index >= slots.length) return
+      summary = `${label} moved ${action.kind} in ${ring.name}`
+    } else if (action.kind === 'ring') {
+      const target = day.rings.find(r => r.number === action.ringNumber)
+      if (!target) return
+      toId = `ring-${target.number}`
+      index = (target.slots ?? []).length
+      summary = `${label} moved to the end of ${target.name}`
+    } else {
+      toId = 'unassigned'
+      index = (day.unassigned ?? []).length
+      summary = `${label} moved to Unassigned`
+    }
+
+    const wasPinned = Boolean(before.pinnedStart)
+    const updated = recalculateDayPlan(
+      setPin(applyMove(day, classNumber, fromId, toId, index), classNumber, undefined),
+      timing,
+    )
+    setCurrentDay(updated)
+    onDayChange(updated)
+    // They have found a way to move a class, so the hint has done its job.
+    dismissMoveHint()
+
+    // The card may now be in a different column, which React builds as a new
+    // element, so the focus the keyboard user had would fall back to the top of
+    // the page. Hand it to the moved card's Move button in its new place. Done
+    // on the next animation frame, after React has drawn the new board.
+    window.requestAnimationFrame(() => {
+      boardRef.current
+        ?.querySelector<HTMLElement>(`[data-class-number="${classNumber}"] button[aria-haspopup="menu"]`)
+        ?.focus()
+    })
+
+    toast(summary, {
+      duration: 8000,
+      description: wasPinned ? 'Its pinned start time was released.' : undefined,
+      action: {
+        label: 'Undo',
+        onClick: () => {
+          // Reverting to `day` would also throw away any later change, so only
+          // do it while the plan is still exactly as this move left it.
+          if (dayRef.current !== updated) {
+            toast('Cannot undo: the plan has changed since this move')
+            return
+          }
+          setCurrentDay(day)
+          onDayChange(day)
+        },
+      },
+    })
+  }
+
   function endScan() {
     if (dwellRef.current !== null) window.clearTimeout(dwellRef.current)
     dwellRef.current = null
@@ -438,6 +650,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     const updated = recalculateDayPlan(next, timing)
     setCurrentDay(updated)
     onDayChange(updated)
+    // A completed drag also shows they know how to move a class.
+    dismissMoveHint()
   }
 
   function addRing() {
@@ -559,18 +773,70 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       onDragEnd={handleDragEnd}
     >
       {/* Stats bar */}
-      <div className="flex items-center gap-6 text-sm text-muted-foreground shrink-0">
-        <span>{currentDay.rings.length} ring{currentDay.rings.length !== 1 ? 's' : ''}</span>
-        <span>
+      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground shrink-0">
+        <span className="whitespace-nowrap">{currentDay.rings.length} ring{currentDay.rings.length !== 1 ? 's' : ''}</span>
+        <span className="whitespace-nowrap">
           {currentDay.rings.reduce((n, r) => n + (r.slots ?? []).length, 0)} classes
         </span>
-        <span>
+        <span className="whitespace-nowrap">
           {currentDay.rings.reduce((n, r) =>
             n + (r.slots ?? []).reduce((m, s) => m + s.class.entries, 0), 0)} entries
         </span>
         {totalClashes > 0 && (
-          <span className="text-destructive font-medium">
-            {totalClashes} clash{totalClashes !== 1 ? 'es' : ''}
+          <>
+            {/* The count is a button, not a dropdown: it opens a panel that appears
+                away from it (beside the board on a wide window, under it on a
+                narrower one), so it is drawn like the "Next clash" button beside
+                it rather than as something that unfolds in place. The icon shows
+                where the panel will open: on the right from 1280px (`xl:`), at the
+                bottom below that. The button style already gives the pressed look
+                while the panel is open (it reacts to `aria-expanded`).
+                `aria-expanded` tells a screen reader whether the panel is open;
+                `aria-controls` names the panel. */}
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    ref={clashToggleRef}
+                    size="sm"
+                    variant="outline"
+                    onClick={() => setClashListOpen(open => !open)}
+                    aria-expanded={clashListOpen}
+                    aria-controls={clashListOpen ? 'clash-list' : undefined}
+                  >
+                    <ClashTag>{clashCountText(totalClashes)}</ClashTag>
+                    <PanelRight aria-hidden="true" className="hidden text-muted-foreground xl:block" />
+                    <PanelBottom aria-hidden="true" className="text-muted-foreground xl:hidden" />
+                    <span className="sr-only">{clashListOpen ? 'Hide' : 'Show'} the list of clashes</span>
+                  </Button>
+                }
+              />
+              <TooltipContent>{clashListOpen ? 'Hide' : 'Show'} the list of clashes</TooltipContent>
+            </Tooltip>
+            <Button size="sm" variant="outline" onClick={showNextClash} disabled={details.length === 0}>
+              Next clash
+            </Button>
+            {/* Where "Next clash" has got to, e.g. "2 of 7". Shown only while a
+                pair is outlined on the board (the outline fades after a few
+                seconds), so it never lingers as a stale number. */}
+            {focusedClassNums.size > 0 && clashCursor > 0 && details.length > 0 && (
+              <span className="whitespace-nowrap tabular-nums">
+                {((clashCursor - 1) % details.length) + 1} of {details.length}
+              </span>
+            )}
+          </>
+        )}
+
+        {/* First-visit hint, in the stats row beside the controls it is about,
+            so it never covers a class card. It takes no extra height while it
+            fits on the row, and wraps onto its own line on a narrower window.
+            "Got it" dismisses it for good. */}
+        {!moveHintDismissed && (
+          <span className="flex items-center gap-2 text-foreground">
+            Drag a class, or select it and choose Move.
+            <Button size="sm" variant="outline" onClick={dismissMoveHint}>
+              Got it
+            </Button>
           </span>
         )}
 
@@ -586,6 +852,17 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         </Button>
       </div>
 
+      {/* Always present, even when empty: a screen reader only speaks changes
+          to a live region that already existed on the page. */}
+      <div role="status" className="sr-only">{announcement}</div>
+
+      {/* The working area: the board, plus the clash list when it is open.
+          From 1536px wide (`2xl:`) they sit side by side (`2xl:flex-row`). On a
+          narrower window the list does not take width from the board: it floats
+          over the right-hand edge as a drawer, so the cards keep their full
+          width and opening it does not reflow anything. `relative` anchors that
+          drawer. */}
+      <div className="relative mt-3 flex min-h-0 flex-1 flex-col gap-3 2xl:flex-row">
       {/* The board is its own scroll viewport in both axes, which is what lets
           the time gutter stick left and the ring headers stick top. Page-level
           scrolling would leave them anchored to a box that never scrolls. */}
@@ -596,7 +873,16 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         // Pressing is the start of a drag, not a scan — drop the line straight
         // away rather than waiting for dnd-kit's 6px activation threshold.
         onPointerDown={endScan}
-        className="flex-1 min-h-0 overflow-auto pb-4 mt-4"
+        // While the list floats over the board, cards scrolled into view (by
+        // "Next clash" or a list row) stop 21rem short of the right edge, so
+        // they land beside the drawer and not underneath it. `scroll-mr-*` is
+        // "scroll margin right", used by `scrollIntoView`.
+        className={[
+          'min-h-0 min-w-0 flex-1 overflow-auto pb-4',
+          clashListOpen && details.length > 0
+            ? '[&_[data-class-number]]:scroll-mr-[21rem] 2xl:[&_[data-class-number]]:scroll-mr-0'
+            : '',
+        ].join(' ')}
       >
         <div className="flex gap-4 items-start min-w-full">
           {/* Left rail: Unassigned and the time gutter pinned together as one
@@ -608,6 +894,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
               classes={currentDay.unassigned ?? []}
               dropIndex={dropTarget?.containerId === 'unassigned' ? dropTarget.index : null}
               onClassesChange={unassigned => onDayChange({ ...currentDay, unassigned })}
+              rings={moveTargets}
+              onMoveClass={moveClass}
             />
             <TimeAxis bounds={bounds} scanMins={scanMins} />
           </div>
@@ -617,6 +905,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
               key={ring.number}
               ring={ring}
               clashes={currentDay.clashes ?? []}
+              details={details}
+              focusedClassNums={focusedClassNums}
               timing={timing}
               bounds={bounds}
               dropAtMins={
@@ -626,6 +916,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
               onEditRing={setEditingRing}
               onDismissLunch={dismissLunch}
               onTogglePin={togglePin}
+              allRings={moveTargets}
+              onMoveClass={moveClass}
             />
           ))}
 
@@ -641,6 +933,26 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
             </Button>
           </div>
         </div>
+      </div>
+
+
+      {clashListOpen && details.length > 0 && (
+        <ClashList
+          id="clash-list"
+          details={details}
+          onSelect={d => {
+            showClash(d)
+            // "Next clash" carries on from the pair just chosen, instead of
+            // starting again from the first and repeating it.
+            setClashCursor(details.indexOf(d) + 1)
+          }}
+          onClose={() => {
+            setClashListOpen(false)
+            clashToggleRef.current?.focus()
+          }}
+        />
+      )}
+
       </div>
 
       {/* Drag overlay — follows the cursor */}

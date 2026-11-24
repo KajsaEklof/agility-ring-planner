@@ -1,34 +1,14 @@
 import { Pin, PinOff } from 'lucide-react'
 import { useDraggable } from '@dnd-kit/core'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
-import type { Class, ClassSlot } from '../types'
+import type { ClassSlot } from '../types'
+import { HEIGHT_ABBREV, gradeLabel } from '../lib/classLabel'
+import { classLabel } from '../lib/classLabel'
+import ClashTag from './ClashTag'
+import MoveMenu, { type MoveAction, type MoveTargetRing } from './MoveMenu'
 
 function formatTime(t: string): string {
   return t
-}
-
-// Matches heightAbbreviation in the Go exporter, and the vernacular the source
-// sheets already use ("Sml Jumping C1-2"). Combined heights like "Int/Lge" are
-// abbreviated at source and pass through untouched.
-const HEIGHT_ABBREV: Record<string, string> = {
-  Large: 'Lge',
-  Medium: 'Med',
-  Small: 'Sml',
-  Intermediate: 'Int',
-}
-
-/**
- * The grade range, e.g. "G1–2" or "C3". Null for classes carrying no grades,
- * such as Anysize. A clash turns on height plus overlapping grades, so this is
- * half the answer to whether a class can move — it earns a place on every card
- * that shows any text at all.
- */
-function gradeLabel(cls: Class): string | null {
-  const grades = cls.grades ?? []
-  if (grades.length === 0) return null
-  const lo = grades[0]
-  const hi = grades[grades.length - 1]
-  return `${cls.gradePrefix ?? cls.format}${lo}${hi !== lo ? `–${hi}` : ''}`
 }
 
 // A card is sized by its class duration, so short classes get less room than the
@@ -38,6 +18,9 @@ function gradeLabel(cls: Class): string | null {
 // becomes a bare height-coloured bar and defers its detail to hover. Roughly one
 // class in six runs under 10 minutes, so this rung sees real use.
 export type Density = 'full' | 'compact' | 'tiny' | 'sliver'
+
+/** Smallest card height, in pixels, that has room for the visible "Move" label. */
+const MOVE_LABEL_MIN_PX = 74
 
 function densityFor(heightPx: number): Density {
   if (heightPx >= 62) return 'full'
@@ -55,11 +38,43 @@ export type Emphasis = 'none' | 'running' | 'idle'
 interface Props {
   slot: ClassSlot
   isClash: boolean
+  /**
+   * What this class clashes with, as one sentence, e.g. "Clashes with #14 Lge
+   * Jumping G3–4 in Ring 2 (both running 10:30–10:50)". Shown in the hover
+   * tooltip and read out by screen readers. Null or omitted when there is no
+   * clash.
+   */
+  clashSentence?: string | null
+  /**
+   * True while the clash list or "Next clash" is pointing at this card. Draws a
+   * heavy ink outline so the organiser can find it on a board that is often
+   * 1,700px tall. Ink rather than red: red already means "clash" on every
+   * clashing card, so it cannot also mean "this is the one".
+   */
+  focused?: boolean
   heightColor: string
   density?: Density
+  /**
+   * The card's height in pixels (3px per minute of running time, so a 25-minute
+   * class is 75px). Used to decide whether there is room to draw the visible
+   * "Move" label: the three rows of text need about 74px before a label in the
+   * bottom-right corner stops landing on the entries line. Omitted in the
+   * DragOverlay, which has no Move menu.
+   */
+  heightPx?: number
   emphasis?: Emphasis
   /** Omitted in the DragOverlay, where the toggle would have nothing to act on. */
   onTogglePin?: () => void
+  /**
+   * Everything the Move menu needs: where this class is now, every ring it
+   * could go to, and what to call when the organiser picks an action. Omitted in
+   * the DragOverlay (the floating copy of a card mid-drag), which has no menu.
+   */
+  move?: {
+    where: { ring: MoveTargetRing; isFirst: boolean; isLast: boolean }
+    rings: MoveTargetRing[]
+    onMove: (action: MoveAction) => void
+  }
 }
 
 /**
@@ -101,7 +116,8 @@ function PinToggle({ isPinned, onToggle }: { isPinned: boolean; onToggle: () => 
             onClick={e => { e.stopPropagation(); onToggle() }}
             aria-label={label}
             className={[
-              'shrink-0 -my-0.5 -mr-0.5 p-0.5 rounded transition-opacity hover:bg-foreground/10',
+              // `relative z-10` lifts the pin above the card-wide Move button.
+              'relative z-10 shrink-0 -my-0.5 -mr-0.5 p-0.5 rounded transition-opacity hover:bg-foreground/10',
               isPinned
                 ? 'text-primary opacity-100'
                 : 'text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100',
@@ -118,7 +134,7 @@ function PinToggle({ isPinned, onToggle }: { isPinned: boolean; onToggle: () => 
 
 // Pure display — used inside DragOverlay where no draggable context exists
 export function ClassCardDisplay({
-  slot, isClash, heightColor, density = 'full', emphasis = 'none', onTogglePin,
+  slot, isClash, clashSentence = null, focused = false, heightColor, density = 'full', heightPx, emphasis = 'none', onTogglePin, move,
 }: Props) {
   const { class: cls, startTime, endTime } = slot
 
@@ -136,17 +152,55 @@ export function ClassCardDisplay({
     overrun > 0 ? `Starts ${overrun} min before the previous class can finish` : null,
   ].filter(Boolean).join(' · ')
 
+  // What the clash is, in words. Falls back to the bare word when the sentence
+  // is not available (it is built from the whole day, so it can be missing for
+  // a moment between a move and the recalculation).
+  const clashText = isClash ? (clashSentence ?? 'Clash') : null
+
   const detail = density === 'sliver'
     ? [
+        clashText,
         `#${cls.numberLabel ?? cls.number} ${cls.height} ${cls.type}`,
         grade,
         `${startTime}–${endTime}`,
         `${cls.entries} entries`,
         timing || null,
       ].filter(Boolean).join(' · ')
-    : timing
+    // Cards with room already show their own name, grade and times, so the
+    // tooltip adds only what they cannot: why they are pinned or in conflict.
+    : [clashText, timing || null].filter(Boolean).join(' · ')
+
+  // The "you are here" outline for the clash list and "Next clash". It is an
+  // `outline` (drawn outside the box, not part of layout) rather than a `ring`
+  // because the running-time emphasis already uses `ring`, and the two must be
+  // able to show together.
+  const focusClass = focused ? 'outline-[3px] outline-offset-2 outline-foreground' : ''
+
+  // The visible "Move" label needs the tallest layout *and* enough height for it
+  // to sit clear of the entries line. Below that the invisible button still
+  // covers the card, so it can be clicked or tabbed to; only the label is dropped.
+  const showMoveLabel = density === 'full' && (heightPx === undefined || heightPx >= MOVE_LABEL_MIN_PX)
 
   const pad = density === 'full' ? 'px-2.5 py-2' : density === 'compact' ? 'px-2.5 py-1' : 'px-2 py-0.5'
+
+  // One border colour, chosen by priority, so two border-colour classes never
+  // compete (Tailwind would then pick by stylesheet order, not by intent).
+  // A clash is the pen red; a pin that cannot be honoured is the next most
+  // urgent and keeps the generic error red (it is not a clash); then a plain
+  // pin; then the resting grey. The left stripe is set separately by
+  // `heightColor`, so this never touches the height cue.
+  const borderColour = isClash
+    ? 'border-clash'
+    : overrun > 0
+      ? 'border-destructive'
+      : isPinned
+        ? 'border-primary'
+        : 'border-border'
+
+  // Secondary text (grade, entries, times). The grey `muted-foreground` is 3.9:1
+  // on the pale red tint of a clash card, under the 4.5:1 that WCAG AA asks of
+  // 12px text, so clash cards use the body colour at 75% (about 8:1 there).
+  const mutedText = isClash ? 'text-foreground/75' : 'text-muted-foreground'
 
   const emphasisClass =
     emphasis === 'running' ? 'ring-2 ring-primary ring-offset-1 ring-offset-background'
@@ -160,12 +214,23 @@ export function ClassCardDisplay({
       <WithTooltip text={detail}>
         <div
           className={[
-            'h-full rounded-sm border-l-4 border transition-opacity',
+            'relative h-full rounded-sm border-l-4 transition-opacity',
+            isClash ? 'border-2' : 'border',
             emphasisClass,
-            isClash ? 'border-destructive border-l-destructive bg-destructive/20' : `${heightColor} bg-card`,
-            overrun > 0 ? 'border-destructive' : isPinned ? 'border-primary' : 'border-border',
+            focusClass,
+            // A clash keeps the height-colour stripe on the left (it is the
+            // only height cue a sliver has) and adds a full pen border plus
+            // diagonal hatching, so the clash does not depend on colour alone.
+            isClash ? `${heightColor} clash-hatch` : `${heightColor} bg-card`,
+            borderColour,
           ].join(' ')}
-        />
+        >
+          {/* A sliver has no room for text, so say it for screen readers. */}
+          {isClash && <span className="sr-only">{clashText}</span>}
+          {/* Invisible, but covers the whole bar so it can still be clicked
+              or reached by keyboard. */}
+          {move && <MoveMenu classLabel={classLabel(cls)} showLabel={false} clashSentence={clashSentence} {...move} />}
+        </div>
       </WithTooltip>
     )
   }
@@ -174,15 +239,18 @@ export function ClassCardDisplay({
     <WithTooltip text={detail}>
     <div
       className={[
-        'group/card h-full overflow-hidden rounded-md border-l-4 border text-xs transition-opacity',
+        'group/card relative h-full overflow-hidden rounded-md border-l-4 text-xs transition-opacity',
+        isClash ? 'border-2' : 'border',
         pad,
         emphasisClass,
+        focusClass,
+        // The height-colour stripe stays on a clashing card, so it still says
+        // Lge/Int/Med/Sml. The clash is the full 2px pen border, the pale pen
+        // tint, and the "Clash" label further down.
         isClash
-          ? 'border-destructive border-l-destructive bg-destructive/5'
+          ? `${heightColor} bg-clash/10`
           : `${heightColor} bg-card`,
-        // A pin that cannot be honoured outranks the pinned styling: the
-        // conflict is the thing needing attention.
-        overrun > 0 ? 'border-destructive' : isPinned ? 'border-primary' : 'border-border',
+        borderColour,
       ].join(' ')}
     >
       {/* Grade is shrink-0 so the class name yields first: a truncated name is
@@ -195,23 +263,44 @@ export function ClassCardDisplay({
         </span>
         <span className="ml-auto flex items-center gap-1 shrink-0">
           {grade && (
-            <span className="font-medium text-muted-foreground tabular-nums">{grade}</span>
+            <span className={['font-medium tabular-nums', mutedText].join(' ')}>{grade}</span>
           )}
-          {isClash && <span className="text-destructive font-medium">!</span>}
+          {/* On the tallest cards the Clash tag moves to the row below, so a
+              narrow column keeps room for the class name; shorter cards have no
+              spare row and keep it here. */}
+          {isClash && density !== 'full' && <ClashTag className="shrink-0">Clash</ClashTag>}
           {onTogglePin && <PinToggle isPinned={isPinned} onToggle={onTogglePin} />}
         </span>
       </div>
 
+      {/* The card shows only the word "Clash"; this says what it clashes with.
+          `sr-only` hides it visually but leaves it for screen readers. */}
+      {clashSentence && <span className="sr-only">{clashSentence}</span>}
+
       {density === 'full' && (
-        <div className="text-muted-foreground mt-0.5">{cls.entries} entries</div>
+        <div className={['mt-0.5 flex items-center gap-2', mutedText].join(' ')}>
+          {isClash && <ClashTag className="shrink-0">Clash</ClashTag>}
+          <span>{cls.entries} entries</span>
+        </div>
       )}
 
       {(density === 'full' || density === 'compact') && startTime && (
-        <div className={['text-muted-foreground font-mono', density === 'full' ? 'mt-1' : ''].join(' ')}>
-          {formatTime(startTime)} – {formatTime(endTime)}
-          {density === 'compact' && <span className="ml-1 font-sans">· {cls.entries}</span>}
+        <div className={[mutedText, density === 'full' ? 'mt-1' : ''].join(' ')}>
+          {/* On the tallest cards the Move label sits in the bottom-right corner
+              beside this row, so the dash is closed up ("09:12–09:39") to leave
+              it room in the narrowest ring column; with no label to fit, the
+              roomier "09:12 – 09:39" stays. */}
+          <span className="font-mono">
+            {formatTime(startTime)}{showMoveLabel && move ? '–' : ' – '}{formatTime(endTime)}
+          </span>
+          {density === 'compact' && <span className="ml-1">· {cls.entries}</span>}
         </div>
       )}
+
+      {/* The Move button is invisible and covers the whole card. Only the
+          tallest cards have room for its visible "Move" label, which sits in the
+          bottom-right corner; shorter cards keep the button without the label. */}
+      {move && <MoveMenu classLabel={classLabel(cls)} showLabel={showMoveLabel} clashSentence={clashSentence} {...move} />}
       </div>
     </WithTooltip>
   )
@@ -224,13 +313,23 @@ interface CardProps extends Props {
 
 // Draggable wrapper — absolutely positioned on its ring's timeline.
 export default function ClassCard({
-  slot, isClash, heightColor, top, height, emphasis, onTogglePin,
+  slot, isClash, clashSentence, focused, heightColor, top, height, emphasis, onTogglePin, move,
 }: CardProps) {
-  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: slot.class.number })
+  const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: slot.class.number })
+
+  // Both refs point at the same wrapper element. `setNodeRef` registers it as the
+  // thing being dragged. `setActivatorNodeRef` tells the drag library which
+  // element is the drag handle, which is what lets its keyboard support ignore
+  // key presses that come from buttons *inside* the card. Without it, pressing
+  // Enter or Space on the Move or Pin button was read as "pick this card up".
+  const setRefs = (el: HTMLDivElement | null) => {
+    setNodeRef(el)
+    setActivatorNodeRef(el)
+  }
 
   return (
     <div
-      ref={setNodeRef}
+      ref={setRefs}
       style={{
         position: 'absolute',
         top,
@@ -243,14 +342,21 @@ export default function ClassCard({
       {...attributes}
       {...listeners}
       data-card=""
+      // Lets the clash list find this card on the board and scroll to it
+      // (`querySelector('[data-class-number="12"]')`).
+      data-class-number={slot.class.number}
     >
       <ClassCardDisplay
         slot={slot}
         isClash={isClash}
+        clashSentence={clashSentence}
+        focused={focused}
         heightColor={heightColor}
         density={densityFor(height)}
+        heightPx={height}
         emphasis={emphasis}
         onTogglePin={onTogglePin}
+        move={move}
       />
     </div>
   )

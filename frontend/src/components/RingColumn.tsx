@@ -17,11 +17,17 @@ import {
   RING_HEADER_PX,
   type DayBounds,
 } from '../lib/timeAxis'
+import { clashSentenceFor, type ClashDetail } from '../lib/clashes'
 import ClassCard, { type Emphasis } from './ClassCard'
+import type { MoveAction, MoveTargetRing } from './MoveMenu'
 
 interface Props {
   ring: Ring
   clashes: Clash[]
+  /** The same clashes in readable form, used to say what each card clashes with. */
+  details: ClashDetail[]
+  /** Class numbers the clash list is currently pointing at; their cards get a heavy outline. */
+  focusedClassNums: ReadonlySet<number>
   timing: TimingConfig
   bounds: DayBounds
   /** Snapped time the active drag would land at, when this ring is the target. */
@@ -34,6 +40,10 @@ interface Props {
   onDismissLunch: (ring: Ring) => void
   /** Pin the class at its current start time, or release it back to the sequence. */
   onTogglePin: (ringNumber: number, classNumber: number) => void
+  /** Every ring on the day, so a card's Move menu can offer them as destinations. */
+  allRings: MoveTargetRing[]
+  /** Carry out a choice from a card's Move menu, e.g. "send class 12 to Ring 2". */
+  onMoveClass: (classNumber: number, action: MoveAction) => void
 }
 
 function lunchBreakId(ringNum: number): string {
@@ -84,7 +94,7 @@ function LunchBreakBlock({
 }
 
 export default function RingColumn({
-  ring, clashes, timing, bounds, dropAtMins, scanMins, onEditRing, onDismissLunch, onTogglePin,
+  ring, clashes, details, focusedClassNums, timing, bounds, dropAtMins, scanMins, onEditRing, onDismissLunch, onTogglePin, allRings, onMoveClass,
 }: Props) {
   const slots = ring.slots ?? []
   const totalEntries = slots.reduce((n, s) => n + s.class.entries, 0)
@@ -137,7 +147,7 @@ export default function RingColumn({
       >
         {/* Identity — the one line that has to survive a 2000px scroll */}
         <div className="flex items-start justify-between gap-2">
-          <h3 className="font-semibold text-sm leading-5 truncate min-w-0">{ring.name}</h3>
+          <h2 className="font-semibold text-sm leading-5 truncate min-w-0">{ring.name}</h2>
           <Button
             variant="ghost"
             size="icon"
@@ -215,11 +225,24 @@ export default function RingColumn({
               key={slot.class.number}
               slot={slot}
               isClash={clashingClassNums.has(slot.class.number)}
+              clashSentence={clashSentenceFor(details, slot.class.number)}
+              focused={focusedClassNums.has(slot.class.number)}
               heightColor={HEIGHT_COLORS[slot.class.height] ?? 'border-l-slate-300'}
               top={top}
               height={height}
               emphasis={emphasisFor(slot)}
               onTogglePin={() => onTogglePin(ring.number, slot.class.number)}
+              move={{
+                where: {
+                  ring: { number: ring.number, name: ring.name },
+                  // `slots` is in running order, so the first and last entries
+                  // are the earliest and latest classes in this ring.
+                  isFirst: slots[0]?.class.number === slot.class.number,
+                  isLast: slots[slots.length - 1]?.class.number === slot.class.number,
+                },
+                rings: allRings,
+                onMove: action => onMoveClass(slot.class.number, action),
+              }}
             />
           ))}
 

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Download, Settings, Save } from 'lucide-react'
+import { CircleCheck, Download, Settings, Save } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -9,6 +9,7 @@ import { authFetch } from '@/lib/api'
 import { useAuth } from '@/lib/AuthContext'
 import type { ShowPlan, DayPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
+import ClashTag from '../components/ClashTag'
 import DayPlanView from '../components/DayPlanView'
 import SettingsDrawer from '../components/SettingsDrawer'
 
@@ -128,27 +129,41 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   const savePlan = () => requireAccount(doSave)
 
   return (
-    // h-screen rather than min-h-screen: the board below scrolls internally, so
-    // the page itself must not. That bounded height is what gives the ring
-    // headers and time gutter something to stick to.
-    <div className="h-screen bg-background flex flex-col overflow-hidden">
+    // h-full (fill the area AppShell gives us) rather than min-h-full: the board
+    // below scrolls internally, so the page itself must not. That bounded height
+    // is what gives the ring headers and time gutter something to stick to. It
+    // must be h-full, not h-screen: the navigation bar sits above this page, so
+    // a full-window height here would overflow the area by the nav bar's height.
+    <div className="h-full bg-background flex flex-col overflow-hidden">
       {/* Header */}
       <header className="border-b bg-background/95 backdrop-blur z-10 shrink-0">
-        <div className="max-w-screen-2xl mx-auto px-6 py-3 flex items-center gap-4">
-          <div>
-            <h1 className="text-lg font-semibold tracking-tight">
+        <div className="max-w-screen-2xl mx-auto px-6 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
+          {/* Name and show ID share one line (the ID is reference information,
+              not a second heading), which saves a row of height for the board.
+              The row wraps (`flex-wrap`): on a narrow or zoomed window the
+              buttons drop to a second line instead of squeezing the show name
+              down to nothing. */}
+          <div className="flex min-w-0 max-w-full items-baseline gap-3">
+            <h1 className="truncate text-lg font-semibold tracking-tight">
               {plan.showName}
             </h1>
             {plan.identifier && (
-              <p className="text-xs text-muted-foreground">Agility Plaza Show ID: {plan.identifier}</p>
+              <p className="whitespace-nowrap text-xs text-muted-foreground">Agility Plaza Show ID: {plan.identifier}</p>
             )}
           </div>
           <div className="ml-auto flex items-center gap-3">
             {totalClashes > 0 && (
-              <Badge variant="destructive">{totalClashes} clash{totalClashes !== 1 ? 'es' : ''}</Badge>
+              <ClashTag solid className="text-sm">
+                {totalClashes} clash{totalClashes !== 1 ? 'es' : ''}
+              </ClashTag>
             )}
             {totalClashes === 0 && plan.dayPlans.length > 0 && (
-              <Badge variant="outline" className="text-green-600 border-green-200">Clash-free</Badge>
+              // Course green (6:1 on white) with a tick and the words, so the
+              // state is never green alone. The earlier green-600 was ~3.3:1.
+              <Badge variant="outline" className="gap-1 border-ok text-ok">
+                <CircleCheck aria-hidden="true" />
+                Clash-free
+              </Badge>
             )}
             <Separator orientation="vertical" className="h-6" />
             <Button
@@ -174,19 +189,19 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
       {/* Day tabs. No overflow-x-hidden here: CSS promotes the other axis from
           visible to auto, which would silently make this the vertical scroller
           and strand every sticky element inside the board. */}
-      <main className="flex-1 min-h-0 mx-auto w-full px-6 py-6 flex flex-col">
+      <main className="flex-1 min-h-0 mx-auto w-full px-6 pt-3 pb-4 flex flex-col">
         {plan.dayPlans.length === 0 ? (
           <div className="text-center text-muted-foreground py-24">No day plans found in this file.</div>
         ) : (
           <Tabs defaultValue={plan.dayPlans[0].date} className="flex-1 min-h-0">
-            <TabsList className="mb-6 shrink-0">
+            <TabsList className="mb-3 shrink-0">
               {plan.dayPlans.map((day) => (
                 <TabsTrigger key={day.date} value={day.date} className="relative">
                   {day.date}
                   {(day.clashes?.length ?? 0) > 0 && (
-                    <span className="ml-1.5 inline-flex items-center justify-center w-4 h-4 text-[10px] rounded-full bg-destructive text-destructive-foreground">
-                      {day.clashes.length}
-                    </span>
+                    <ClashTag solid className="ml-1.5 text-xs">
+                      {day.clashes.length} clash{day.clashes.length !== 1 ? 'es' : ''}
+                    </ClashTag>
                   )}
                 </TabsTrigger>
               ))}

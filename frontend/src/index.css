@@ -22,6 +22,12 @@
   --accent-foreground: #171717;
   --destructive: #fb2c36;
   --destructive-foreground: #ffffff;
+  /* Judge's red pen (DESIGN.md `pen`). Reserved for clashes: colour, the word
+     "Clash" and a warning triangle always travel together. 6.6:1 on white. */
+  --clash: #b3261e;
+  --clash-foreground: #ffffff;
+  /* Course green (DESIGN.md `ok`), for the "no clashes" state. 6.4:1 on white. */
+  --ok: #1f6b3a;
   --border: #e5e5e5;
   --input: #e5e5e5;
   --ring: #a684ff;
@@ -64,6 +70,11 @@
   --accent-foreground: #fafafa;
   --destructive: #ff6467;
   --destructive-foreground: #fafafa;
+  /* Night variants of the pen and course green (DESIGN.md `night-pen`,
+     `night-ok`), lightened so they hold 3:1 or better on the dark ground. */
+  --clash: #ff8f87;
+  --clash-foreground: #14161a;
+  --ok: #7fd49a;
   --border: #282828;
   --input: #343434;
   --ring: #7f22fe;
@@ -104,6 +115,9 @@
   --color-accent-foreground: var(--accent-foreground);
   --color-destructive: var(--destructive);
   --color-destructive-foreground: var(--destructive-foreground);
+  --color-clash: var(--clash);
+  --color-clash-foreground: var(--clash-foreground);
+  --color-ok: var(--ok);
   --color-border: var(--border);
   --color-input: var(--input);
   --color-ring: var(--ring);
@@ -154,6 +168,22 @@
   body {
     @apply bg-background text-foreground;
     letter-spacing: var(--tracking-normal);
+  }
+}
+
+@layer components {
+  /* The clash marker for a card too short to hold any text (a "sliver", under
+     18px tall). Red alone would carry the clash by colour only, so diagonal
+     pen strokes over a pale pen tint add a texture cue that survives colour
+     blindness and greyscale printing. `color-mix` blends 14% pen into the
+     card colour, e.g. #b3261e + #fafaf9 gives a pale rose ground. */
+  .clash-hatch {
+    background-color: color-mix(in srgb, var(--clash) 14%, var(--card));
+    background-image: repeating-linear-gradient(
+      135deg,
+      var(--clash) 0 2px,
+      transparent 2px 6px
+    );
   }
 }
 
