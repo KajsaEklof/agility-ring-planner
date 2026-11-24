@@ -1,5 +1,5 @@
-import { useCallback, useRef, useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -12,6 +12,14 @@ import type { ShowPlan } from '../types'
 interface Props {
   onPlanLoaded: (plan: ShowPlan) => void
 }
+
+// The made-up sample show the landing page's "Try with sample data" button
+// loads. The file lives with the landing page (landing/downloads/) and the Go
+// server serves it from the site root, so this absolute path works from the
+// app at /app. In development the Vite dev server forwards /downloads to the
+// Go server (see vite.config.ts).
+const SAMPLE_PLAN_URL = '/downloads/sample-ring-plan.xlsx'
+const SAMPLE_SHOW_NAME = 'Sample show'
 
 const DEFAULT_TIMING = {
   secsPerDogAgility: 90,
@@ -28,6 +36,11 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
+  // True while the form holds the sample show from the landing page's
+  // "Try with sample data" button, e.g. after visiting /app?sample=1. It shows
+  // a short note saying what to do next, and goes back to false as soon as
+  // the visitor removes the file or picks their own.
+  const [sampleLoaded, setSampleLoaded] = useState(false)
 
   const [showName, setShowName] = useState('')
   const [timing, setTiming] = useState(DEFAULT_TIMING)
@@ -37,6 +50,10 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   const setTimingField = (key: keyof typeof DEFAULT_TIMING, e: React.ChangeEvent<HTMLInputElement>) =>
     setTiming(t => ({ ...t, [key]: parseInt(e.target.value, 10) }))
 
+  // Sends the spreadsheet and the form's show name and timings to the Go
+  // server's /api/import, which parses it into a ShowPlan, then opens the
+  // planner. file is the .xlsx to import, e.g. the organiser's Agility Plaza
+  // export or the sample show.
   const upload = useCallback(async (file: File) => {
     setLoading(true)
     setError(null)
@@ -62,16 +79,58 @@ export default function UploadPage({ onPlanLoaded }: Props) {
     }
   }, [showName, timing, lunchBreak, lunchBreakMins, onPlanLoaded, navigate])
 
+  // "Try with sample data" on the landing page links to /app?sample=1.
+  // useSearchParams reads the ?key=value part of the address; here
+  // searchParams.get('sample') is "1" when the visitor came from that button.
+  const [searchParams, setSearchParams] = useSearchParams()
+  // A ref is a value that survives re-renders without causing one. It makes
+  // sure the sample is imported once: React's development StrictMode runs
+  // every effect twice on purpose, which would otherwise import it twice.
+  const sampleStarted = useRef(false)
+
+  // When opened with ?sample=1: fetch the sample spreadsheet and fill in the
+  // form with it, as if the visitor had chosen the file and typed the name.
+  // Nothing is imported yet: the visitor can rename the show and change the
+  // timings and lunch break, then press "Generate plan" as usual. The
+  // ?sample=1 is removed from the address first, so refreshing the page
+  // doesn't fetch the sample again over anything they've changed.
+  useEffect(() => {
+    if (searchParams.get('sample') !== '1' || sampleStarted.current) return
+    sampleStarted.current = true
+    setSearchParams({}, { replace: true })
+    ;(async () => {
+      // loading greys out the drop zone and the button while the file arrives.
+      setLoading(true)
+      try {
+        const res = await fetch(SAMPLE_PLAN_URL)
+        if (!res.ok) throw new Error(`HTTP ${res.status}`)
+        // A Blob is raw file bytes; wrapping it in a File gives it a name and
+        // type, so it travels to /api/import exactly like a chosen file.
+        const blob = await res.blob()
+        const sample = new File([blob], 'sample-ring-plan.xlsx', {
+          type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        })
+        setFile(sample)
+        setShowName(SAMPLE_SHOW_NAME)
+        setSampleLoaded(true)
+      } catch {
+        setError("Couldn't load the sample ring plan. Please try again, or upload your own file.")
+      } finally {
+        setLoading(false)
+      }
+    })()
+  }, [searchParams, setSearchParams])
+
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDragging(false)
     const f = e.dataTransfer.files[0]
-    if (f) setFile(f)
+    if (f) { setFile(f); setSampleLoaded(false) }
   }, [])
 
   const onFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
-    if (f) setFile(f)
+    if (f) { setFile(f); setSampleLoaded(false) }
   }, [])
 
   return (
@@ -125,7 +184,7 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                       </svg>
                       <span className="text-sm font-medium">{file.name}</span>
                       <Button variant="ghost" size="sm" type="button"
-                        onClick={e => { e.preventDefault(); setFile(null) }}
+                        onClick={e => { e.preventDefault(); setFile(null); setSampleLoaded(false) }}
                         className="text-xs text-muted-foreground h-auto py-0">
                         Remove
                       </Button>
@@ -207,6 +266,21 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                     onChange={e => setLunchBreakMins(parseInt(e.target.value, 10))} />
                 </Field>
               )}
+
+              {/* role="status" makes screen readers announce the note when it
+                  appears, since the sample arrives a moment after the page.
+                  The element is always there and only its text changes,
+                  because screen readers reliably announce changes inside a
+                  status area that already exists, not one that is newly added.
+                  empty:hidden hides it (no gap in the form) while it's empty. */}
+              <p role="status" className="text-sm text-muted-foreground empty:hidden">
+                {sampleLoaded && (
+                  <>
+                    The sample show is ready. Change the name or timings if you like, then press{' '}
+                    <strong>Generate plan</strong>.
+                  </>
+                )}
+              </p>
 
               {error && (
                 <p className="text-sm text-destructive">{error}</p>

@@ -1,362 +1,918 @@
 <!doctype html>
-<html lang="en">
+<html lang="en-GB">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Agility Ring Planner — Smarter ring plans, fewer clashes</title>
-    <meta name="description" content="Ring Planner helps agility show managers build and optimise ring schedules, detect clashes, and export Agility Plaza-compatible spreadsheets." />
+    <title>Agility Ring Planner: see every clash across every ring</title>
+    <meta name="description" content="Agility Ring Planner reads your Agility Plaza ring plan, works out when every class will run, marks clashes between rings, and hands back the same spreadsheet ready to upload. Free while in beta." />
+    <meta name="color-scheme" content="light dark" />
 
-    <!-- Theme script FIRST — before stylesheets — prevents dark mode flash -->
+    <!--
+      Theme bootstrap. It runs before any CSS is painted so the page never
+      flashes the wrong theme.
+      - It reads the visitor's saved choice from localStorage (key "themeMode",
+        value "light" or "dark"). localStorage is a small key/value store the
+        browser keeps per site.
+      - With no saved choice it sets nothing, and the CSS media query
+        prefers-color-scheme follows the operating system's setting.
+      - A saved choice is written to <html data-theme="...">, which the CSS
+        token blocks below read.
+      - try/catch matters because localStorage throws in some private windows.
+    -->
     <script>
+      // The "js" class tells the CSS that scripts run, so the narrow-screen
+      // menu may hide its links behind the Menu button. Without it the
+      // links simply stay on show.
+      document.documentElement.classList.add('js');
       (() => {
         try {
-          const s = localStorage.getItem('themeMode');
-          if (s ? s === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches)
-            document.documentElement.classList.add('dark');
+          const saved = localStorage.getItem('themeMode');
+          if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
         } catch (_) {}
-        const apply = d => {
-          document.documentElement.classList.toggle('dark', d);
-          try { localStorage.setItem('themeMode', d ? 'dark' : 'light'); } catch (_) {}
-        };
-        document.addEventListener('basecoat:theme', e => {
-          const m = e.detail?.mode;
-          apply(m === 'dark' ? true : m === 'light' ? false : !document.documentElement.classList.contains('dark'));
-        });
       })();
     </script>
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/basecoat-css@0.3.11/dist/basecoat.cdn.min.css">
+
     <style>
+      /* ── Fonts ──────────────────────────────────────────────────────────
+         Self-hosted WOFF2 files in landing/fonts/, so the page makes no
+         third-party requests. Each family is split into a "latin" and a
+         "latin-ext" file; unicode-range tells the browser to download the
+         second file only when a character from that range (e.g. "ł") appears.
+         - Overpass: signage lettering, used for headings. One variable file
+           serves every weight from 100 to 900.
+         - Atkinson Hyperlegible: body text, drawn by the Braille Institute so
+           similar letters (I l 1, O 0) stay distinct for low-vision readers.
+         - Caveat: the judge's red-pen notes.
+         All four are open source under the SIL Open Font License 1.1, which
+         allows bundling and serving them; their copyright notices and the
+         licence text travel with them in fonts/OFL.txt. */
+      @font-face { font-family: "Overpass"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/overpass-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face { font-family: "Overpass"; font-style: normal; font-weight: 100 900; font-display: swap; src: url("fonts/overpass-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/atkinson-hyperlegible-400-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/atkinson-hyperlegible-400-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/atkinson-hyperlegible-700-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+      @font-face { font-family: "Atkinson Hyperlegible"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/atkinson-hyperlegible-700-latin-ext.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF; }
+      @font-face { font-family: "Caveat"; font-style: normal; font-weight: 700; font-display: swap; src: url("fonts/caveat-700-latin.woff2") format("woff2"); unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD; }
+
+      /* ── Colour tokens ───────────────────────────────────────────────────
+         Custom properties ("CSS variables") hold every colour, so the paper
+         and night themes differ only in this block.
+         Paper: a printed course plan, white sheet, pale blue squared rules,
+         black ink, red biro, contact-zone yellow for the one action.
+         Dark mode: the same plan with a dark sheet and light lines.
+         Measured contrast (WCAG 2.2 AA, PRODUCT.md):
+         - Paper: ink on paper 18:1, pen on paper 6.6:1, ink on zone 11:1,
+           focus on paper 8:1.
+         - Night: ink on paper 16:1, pen on paper 7.6:1, ink-on-zone uses the
+           dark sheet colour at 11:1. */
       :root {
-        /* --background: #ffffff;
-        --foreground: #0a0a0a;
-        --card: #fafaf9;
-        --card-foreground: #0a0a0a;
-        --popover: #ffffff;
-        --popover-foreground: #0a0a0a; */
-        --primary: #a684ff;
-        --primary-foreground: #1c1917;
-        --secondary: #00b8db;
-        --secondary-foreground: #1c1917;
+        --paper: #ffffff;          /* the sheet itself */
+        --panel: #ffffff;          /* solid ground under all reading text */
+        --rule: #cbd9ee;           /* squared-paper grid lines (decorative only) */
+        --ink: #14161a;            /* body text, line-work, borders */
+        --ink-soft: #3a3f49;       /* secondary text: 10:1 on paper, never a mid-grey */
+        --pen: #b3261e;            /* judge's red biro: clashes and notes */
+        --zone: #f2c400;           /* contact-zone yellow: the primary action */
+        --on-zone: #14161a;
+        --focus: #1d4fb8;          /* keyboard focus ring: 8:1 on paper */
+        /* The soft shadow under a button that lifts on hover. On paper it is
+           a dark shadow; in dark mode a dark shadow vanishes into the sheet,
+           so it becomes a faint light glow instead. */
+        --lift-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.45);
+        /* A hairline round each panel ground, one shade darker than the grid
+           rules, so a panel's edge is a clean line rather than wherever the
+           grid happens to stop. Decorative only. */
+        --ground-edge: #aebfdc;
+        color-scheme: light;
+      }
+      /* Dark mode. Two selectors give the same values: one follows the OS
+         setting when the visitor has not chosen, the other applies when they
+         pressed the toggle. :not([data-theme="light"]) lets a saved "paper"
+         choice beat a dark OS setting. */
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --paper: #10151d; --panel: #151c27; --rule: #233148; --ink: #eef1f6; --ink-soft: #c3cad6;
+          --pen: #ff8f87; --zone: #f2c400; --on-zone: #10151d;
+          --focus: #8fb4ff;
+          --lift-shadow: 0 8px 20px -8px rgb(238 241 246 / 0.35);
+          --ground-edge: #2c3d59;
+          color-scheme: dark;
+        }
+      }
+      :root[data-theme="dark"] {
+        --paper: #10151d; --panel: #151c27; --rule: #233148; --ink: #eef1f6; --ink-soft: #c3cad6;
+        --pen: #ff8f87; --zone: #f2c400; --on-zone: #10151d;
+        --focus: #8fb4ff;
+        --lift-shadow: 0 8px 20px -8px rgb(238 241 246 / 0.35);
+        --ground-edge: #2c3d59;
+        color-scheme: dark;
       }
 
-      .text-primary { color: var(--primary); }
-      /* ── Project custom utilities ───────────────────────────────────────
-         Layout classes not shipped in basecoat.cdn.min.css (the CDN bundle
-         has no general Tailwind utilities). All colors come from Basecoat's
-         default theme variables — no hardcoded hex.
-         ─────────────────────────────────────────────────────────────────── */
+      /* ── Base ─────────────────────────────────────────────────────────── */
+      *, *::before, *::after { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+      @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } }
+      body {
+        margin: 0;
+        color: var(--ink);
+        font: 400 1.125rem/1.6 "Atkinson Hyperlegible", system-ui, sans-serif;
+        /* The squared paper: two 1px gradients repeated every 32px make the grid. */
+        background-color: var(--paper);
+        background-image:
+          linear-gradient(var(--rule) 1px, transparent 1px),
+          linear-gradient(90deg, var(--rule) 1px, transparent 1px);
+        background-size: 32px 32px;
+      }
+      /* Browser-drawn surfaces themed from the palette, not left at defaults. */
+      ::selection { background: var(--zone); color: var(--on-zone); }
+      html { scrollbar-color: var(--ink-soft) var(--paper); accent-color: var(--focus); caret-color: var(--pen); }
+      /* overflow-wrap lets a long word break rather than run off a narrow
+         screen when text is enlarged (WCAG 1.4.4). */
+      h1, h2, h3 { font-family: "Overpass", "Atkinson Hyperlegible", sans-serif; line-height: 1.05; margin: 0; text-wrap: balance; overflow-wrap: break-word; }
+      p { margin: 0; text-wrap: pretty; }
+      a { color: inherit; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+      a:hover { text-decoration-color: var(--pen); }
+      /* An email address is one long unbreakable "word"; with text enlarged
+         it would push its box wider than a phone screen, so let it break
+         anywhere when it has to. */
+      a[href^="mailto:"] { overflow-wrap: anywhere; }
+      /* One focus ring for every interactive element: a solid 3px outline,
+         offset so it never sits on top of the element's own border. */
+      :focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px; }
+      .pen { font-family: "Caveat", "Bradley Hand", cursive; font-weight: 700; color: var(--pen); }
+      .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+      svg.icon { width: 1.1em; height: 1.1em; flex: none; stroke: currentColor; fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
 
-      .site-header {
-        border-bottom: 1px solid var(--border);
-        padding: 1rem 2rem;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 1rem;
-      }
-      .site-header .logo { font-weight: 700; font-size: 1.1rem; letter-spacing: -0.02em; }
-      .site-nav { display: flex; align-items: center; gap: 1.5rem; }
-      .site-nav > a:not(.btn-sm) {
-        font-size: 0.9rem;
-        text-decoration: none;
-        color: var(--muted-foreground);
-        transition: color 200ms ease-out;
-      }
-      .site-nav > a:not(.btn-sm):hover { color: var(--foreground); }
+      /* Skip link: hidden off-screen until a keyboard user tabs to it, then it
+         slides in so they can jump past the header (WCAG 2.4.1). */
+      /* translateY(-100%) hides it by its own height, so it stays fully off
+         screen however large the visitor's text setting makes it. */
+      .skip { position: absolute; left: 1rem; top: 0; transform: translateY(calc(-100% - 4px)); z-index: 10; background: var(--zone); color: var(--on-zone); padding: 0.75rem 1rem; font-weight: 700; border: 2px solid var(--ink); }
+      .skip:focus { transform: translateY(1rem); }
 
-      .hero { max-width: 540px; margin: 5rem auto 4rem; padding: 0 2rem; text-align: center; }
-      .hero h1 {
-        font-size: clamp(2rem, 5vw, 3rem);
-        font-weight: 800;
-        letter-spacing: -0.03em;
-        line-height: 1.15;
-        margin-bottom: 1.25rem;
+      /* ── The sheet ───────────────────────────────────────────────────────
+         Every course plan is printed inside a thick border with a title strip
+         across the top; the whole page is that one sheet. */
+      .sheet { max-width: 1320px; margin: 2rem auto; border: 3px solid var(--ink); background: transparent; }
+      .title-strip {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem;
+        background: var(--panel); border-bottom: 3px solid var(--ink); padding: 0.85rem 1.5rem;
       }
-      .hero p {
-        font-size: 1.15rem;
-        color: var(--muted-foreground);
-        margin: 0 auto 2rem;
-        max-width: 590px;
+      .wordmark { display: inline-flex; align-items: center; gap: 0.6rem; text-decoration: none; font: 900 1.25rem/1 "Overpass", sans-serif; letter-spacing: -0.01em; }
+      /* A small drawn jump wing: two posts and a pole, the plan's own symbol. */
+      .wordmark svg { width: 2rem; height: 1.4rem; stroke: var(--ink); stroke-width: 2.6; fill: none; margin-bottom: 0.4rem; }
+      .title-strip nav ul { list-style: none; display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; margin: 0; padding: 0; }
+      .title-strip nav a { display: inline-block; padding: 0.35rem 0; font-weight: 700; text-decoration: none; }
+      /* The `text-decoration` shorthand resets the thickness to "auto" (a
+         hairline in most fonts), so the thickness and gap are set after it. */
+      .title-strip nav a:hover {
+        text-decoration: underline; text-decoration-color: var(--pen);
+        text-decoration-thickness: 3px; text-underline-offset: 0.3em;
       }
+      /* "Open the app" is a real button, drawn in ink outline on the panel:
+         clearly a button next to the plain links, but never filled, so the
+         yellow "Upload your ring plan" stays the one filled action on the
+         page. It lifts on hover exactly like `.action`. */
+      .title-strip nav a.app-link {
+        padding: 0.5rem 0.95rem; border: 2px solid var(--ink); border-radius: 6px;
+        background: var(--panel); color: var(--ink);
+        transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .title-strip nav a.app-link:hover { text-decoration: none; transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+      /* The theme switch: a sun, a sliding track, a moon. role="switch" with
+         aria-checked tells screen readers it is on/off, e.g. "Dark mode,
+         switch, off". The thumb slides right when dark mode is on. */
+      .theme-toggle {
+        display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.5rem; padding: 0.25rem;
+        color: var(--ink); background: none; border: 0; cursor: pointer;
+      }
+      .theme-toggle .track {
+        position: relative; width: 2.6rem; height: 1.45rem; flex: none;
+        border: 2px solid var(--ink); border-radius: 999px; background: var(--panel);
+        transition: background-color 160ms ease-out;
+      }
+      .theme-toggle .thumb {
+        position: absolute; top: 2px; left: 2px; width: calc(1.45rem - 8px); height: calc(1.45rem - 8px);
+        border-radius: 50%; background: var(--ink);
+        transition: transform 200ms cubic-bezier(0.16, 1, 0.3, 1), background-color 160ms ease-out;
+      }
+      .theme-toggle[aria-checked="true"] .track { background: var(--ink); }
+      .theme-toggle[aria-checked="true"] .thumb { background: var(--paper); transform: translateX(1.15rem); }
+      /* The icon for the mode you are not in fades back, so the lit one says
+         where you are even before you look at the thumb. */
+      .theme-toggle .sun, .theme-toggle[aria-checked="true"] .moon { opacity: 1; }
+      .theme-toggle .moon, .theme-toggle[aria-checked="true"] .sun { opacity: 0.45; }
+      .theme-toggle svg.icon { width: 1.2rem; height: 1.2rem; transition: opacity 160ms ease-out; }
+      @media (prefers-reduced-motion: reduce) {
+        .theme-toggle .thumb, .theme-toggle .track, .theme-toggle svg.icon, .title-strip nav a.app-link { transition: none; }
+      }
+      /* The switch's words ("Dark mode"): read out by screen readers
+         everywhere, but only shown on screen inside the narrow-screen menu,
+         where the switch sits on a row of its own. */
+      .switch-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-      /* Feature-card grid: 4-up on large screens, 2x2 on medium, stacked on
-         small — never an orphaned card on its own row */
-      .features {
-        max-width: 1120px;
-        margin: 0 auto 5rem;
-        padding: 0 2rem;
-        display: grid;
-        grid-template-columns: repeat(2, 1fr);
-        gap: 1.5rem;
-      }
-      @media (min-width: 900px) {
-        .features { grid-template-columns: repeat(4, 1fr); }
-      }
-      @media (max-width: 560px) {
-        .features { grid-template-columns: 1fr; }
-      }
-
-      /* Beta band: full-width tinted strip between features and docs */
-      .beta-band {
-        background: var(--muted);
-        border-top: 1px solid var(--border);
-        border-bottom: 1px solid var(--border);
-        padding: 4rem 2rem;
-        margin-bottom: 5rem;
-        text-align: center;
-      }
-      .beta-band-inner { max-width: 640px; margin: 0 auto; }
-      .beta-band h2 {
-        font-size: clamp(1.4rem, 3vw, 1.75rem);
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        margin: 1rem 0 0.75rem;
-      }
-      .beta-band p {
-        color: var(--muted-foreground);
-        margin: 0 auto 1.75rem;
-        max-width: 560px;
-      }
-      .beta-perks {
-        display: flex;
-        justify-content: center;
-        flex-wrap: wrap;
-        gap: 0.5rem 1.5rem;
-        margin-bottom: 1.75rem;
-        font-size: 0.9rem;
-      }
-      .beta-perks span { display: inline-flex; align-items: center; gap: 0.4rem; }
-      .beta-perks svg { color: var(--primary); flex-shrink: 0; }
-
-      section.docs { max-width: 720px; margin: 0 auto 5rem; padding: 0 2rem; }
-      section.docs h2 { font-size: 1.5rem; font-weight: 700; margin-bottom: 1.5rem; }
-
-      /* Accordion — Basecoat added .accordion in v1.x; this CDN pins 0.3.11,
-         so replicate its styles here using the 0.3.x theme variables */
-      .accordion { display: flex; flex-direction: column; width: 100%; }
-      .accordion > details:not(:last-child) { border-bottom: 1px solid var(--border); }
-      .accordion > details > summary {
-        display: flex;
-        justify-content: space-between;
-        align-items: flex-start;
-        gap: 1rem;
-        cursor: pointer;
-        list-style: none;
-        padding: 1rem 0;
-        /* font-size: 0.875rem; */
-        font-weight: 500;
-        text-align: left;
-        border-radius: calc(var(--radius) - 2px);
-        transition: all 200ms ease-out;
-      }
-      .accordion > details > summary::-webkit-details-marker { display: none; }
-      .accordion > details > summary:hover { text-decoration: underline; }
-      .accordion > details > summary:focus-visible {
-        outline: none;
-        box-shadow: 0 0 0 3px color-mix(in oklab, var(--ring) 50%, transparent);
-      }
-      .accordion > details > summary::after {
-        content: "";
-        flex-shrink: 0;
-        width: 0.625rem;
-        height: 0.625rem;
-        margin-top: 0.3rem;
-        border-right: 1.5px solid var(--muted-foreground);
-        border-bottom: 1.5px solid var(--muted-foreground);
-        transform: rotate(45deg);
-        transition: transform 200ms ease-out;
-      }
-      .accordion > details[open] > summary::after { transform: rotate(225deg); }
-      .accordion > details > :not(summary) { overflow: hidden; padding-bottom: 1rem; }
-
-      .site-footer {
-        border-top: 1px solid var(--border);
-        padding: 2rem;
-        text-align: center;
-        font-size: 0.85rem;
-        color: var(--muted-foreground);
+      /* ── Narrow-screen menu ──────────────────────────────────────────────
+         Below 936px the links no longer fit beside the wordmark, so they fold
+         behind a "Menu" button. The button is a disclosure: aria-expanded
+         ("true" or "false") tells screen readers whether the list it
+         controls (aria-controls="main-menu") is open. The open list drops
+         down as a panel under the title strip, one link per row.
+         Every rule is scoped to .js (set by the head script), so without
+         JavaScript the links stay visible and wrap instead. */
+      .menu-toggle { display: none; }
+      @media (max-width: 935px) {
+        .js .title-strip { position: relative; }
+        .js .menu-toggle {
+          display: inline-flex; align-items: center; gap: 0.5rem; min-height: 2.75rem; padding: 0.5rem 0.9rem;
+          font: 700 1rem/1 "Atkinson Hyperlegible", sans-serif; color: var(--ink); background: var(--panel);
+          border: 2px solid var(--ink); border-radius: 6px; cursor: pointer;
+        }
+        .js .menu-toggle[aria-expanded="true"] { background: var(--ink); color: var(--paper); }
+        /* Three bars when closed, a cross when open. */
+        .menu-toggle .close, .menu-toggle[aria-expanded="true"] .bars { display: none; }
+        .menu-toggle[aria-expanded="true"] .close { display: block; }
+        .js .title-strip nav ul { display: none; }
+        .js .menu-toggle[aria-expanded="true"] + ul {
+          display: grid; gap: 0; position: absolute; z-index: 10; top: 100%; left: 0; right: 0;
+          background: var(--panel); border-bottom: 3px solid var(--ink); padding: 0.25rem 1.5rem 1.25rem;
+        }
+        .js .title-strip nav li { border-bottom: 2px solid var(--rule); }
+        .js .title-strip nav li:nth-last-child(-n + 2) { border-bottom: 0; }
+        .js .title-strip nav a { display: block; padding: 0.85rem 0; font-size: 1.15rem; }
+        .js .title-strip nav a.app-link { display: inline-block; margin-top: 1rem; padding: 0.75rem 1.1rem; }
+        .js .title-strip nav .theme-toggle { margin-top: 0.75rem; gap: 0.6rem; font: 700 1.05rem/1 "Atkinson Hyperlegible", sans-serif; }
+        .js .switch-label { position: static; width: auto; height: auto; overflow: visible; clip-path: none; order: -1; margin-right: 0.4rem; }
       }
 
-      /* Dark-mode icon toggling — Basecoat toggles .dark on <html> */
-      .icon-light { display: inline-block; }
-      .icon-dark  { display: none; }
-      .dark .icon-light { display: none; }
-      .dark .icon-dark  { display: inline-block; }
+      /* ── Primary action ──────────────────────────────────────────────────
+         Contact-zone yellow is reserved for "Upload your ring plan" so it is
+         the one thing on the sheet that reads as the way in. */
+      .action {
+        display: inline-flex; align-items: center; gap: 0.6rem; min-height: 3.25rem; padding: 0.9rem 1.4rem;
+        background: var(--zone); color: var(--on-zone); border: 3px solid var(--ink); border-radius: 8px;
+        font: 900 1.15rem/1 "Overpass", sans-serif; text-decoration: none; letter-spacing: 0.01em;
+        transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .action:hover { transform: translateY(-2px); box-shadow: var(--lift-shadow); }
+      .action svg { stroke-width: 3; }
+      /* The sample button sits beside the yellow one: same size and shape,
+         but an ink outline on the panel, so yellow stays the one filled
+         action on the page (DESIGN.md One Zone Rule). */
+      .action-secondary { background: var(--panel); color: var(--ink); border-width: 2px; }
+      .action-row { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+      /* Reduced motion: the hover lift still happens, just instantly. */
+      @media (prefers-reduced-motion: reduce) { .action { transition: none; } }
 
-      /* Icon-button sizing — Tailwind size-8 not in CDN */
-      .btn-icon-outline { width: 2rem; height: 2rem; flex-shrink: 0; }
-      .btn-icon-outline svg { flex-shrink: 0; }
+      /* ── The course ──────────────────────────────────────────────────────
+         The page is walked like a course: each numbered obstacle sits on its
+         own square-edged panel ground, and the grounds zigzag down the sheet,
+         one to the left, the next to the right, so the curved course path
+         between them swings across the grid.
+         Two custom properties set the spacing:
+         - --gutter: the empty grid down the left of the sheet, where the
+           path runs past the left-hand grounds, e.g. 5rem on a desktop. The
+           right side only needs the 2rem margin, since the path never runs
+           there;
+         - --leg-gap: the empty grid between one ground and the next, where
+           the path swings from side to side, e.g. 5.5rem on a desktop. */
+      .sheet { position: relative; --gutter: 5rem; --edge: 2rem; --leg-gap: 6.5rem; }
+      .course { padding: 2.5rem var(--edge) 0 var(--gutter); }
+      .obstacle { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 1.1rem; align-items: start; position: relative; z-index: 1; }
+      .obstacle .body { display: grid; gap: 1rem; }
+      /* Obstacles 2 and 3: one per row, zigzagging like the rest. */
+      .steps { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--leg-gap); padding-top: var(--leg-gap); }
+      /* A zigzag ground. .zig-l hugs the left of the sheet and .zig-r the
+         right; --zig-w is how wide the ground may grow, e.g. 40rem for a
+         short step. min(100%, ...) lets it fill a narrow screen instead. */
+      /* outline (not border) draws the hairline edge without changing the
+         ground's size; the -1px offset keeps it inside the ground. */
+      .zig { width: min(100%, var(--zig-w, 56rem)); background: var(--panel); padding: 1.5rem; outline: 1px solid var(--ground-edge); outline-offset: -1px; }
+      .zig-l { margin-right: auto; }
+      .zig-r { margin-left: auto; }
+      .steps .zig { --zig-w: 42rem; }
+      /* Obstacle 1 sits on the left with its circle in the left gutter, the
+         start of the route. The space to its right is kept for a short video
+         of the app at work. */
+      .hero { --zig-w: 48rem; margin-right: auto; padding: 2rem 2.25rem 2.25rem; }
+      /* Number circles beside the grounds (tablet and desktop). Each circle
+         sits in the blank margin next to its ground's top corner, on the
+         side the zigzag leaves empty: left of a .zig-r ground and of
+         obstacle 1 (.hero), right of a .zig-l ground. The course path runs down
+         that same empty side, entering each circle at the top and leaving
+         at the bottom. position: absolute takes the circle out of the
+         grid, so the text gets the ground's full width.
+         A .zig-l ground stops 3rem short of the right edge, so with the
+         2rem --edge there is always room for its circle. */
+      @media (min-width: 641px) {
+        .zig { grid-template-columns: minmax(0, 1fr); }
+        .zig > .num { position: absolute; top: 1.3rem; }
+        .hero > .num { top: 2.1rem; }
+        .zig-r > .num, .hero > .num { left: -4.2rem; }
+        .zig-l > .num { right: -4.2rem; }
+        .zig-l { width: min(100% - 3rem, var(--zig-w, 56rem)); }
+      }
+      /* "fix it before show day": the promise of the page, so the judge has
+         underlined it in red pen. <strong> carries the emphasis for screen
+         readers too. The underline is a hand-drawn stroke: a ::after box
+         filled with the pen colour and cut to the stroke's shape by a CSS
+         mask (an SVG image whose painted area decides what shows), so it
+         follows dark mode's pen colour automatically. */
+      /* inline-block keeps the phrase on one line whenever it fits (so the
+         underline stays one stroke), but lets it wrap inside itself when the
+         line is too narrow, e.g. with text enlarged to 200% on a phone. */
+      .lead strong { position: relative; display: inline-block; font-weight: 700; }
+      .lead strong::after {
+        content: ""; position: absolute; left: -0.15em; right: -0.2em; bottom: -0.42em; height: 0.5em;
+        background: var(--pen);
+        -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'%3E%3Cpath d='M3 8.5C40 4.5 92 3.2 140 4.1c22 .4 40 1.6 56 3.4' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+        mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 12' preserveAspectRatio='none'%3E%3Cpath d='M3 8.5C40 4.5 92 3.2 140 4.1c22 .4 40 1.6 56 3.4' fill='none' stroke='black' stroke-width='3.4' stroke-linecap='round'/%3E%3C/svg%3E") center / 100% 100% no-repeat;
+      }
+      /* Obstacle numbers: drawn circles, exactly as a judge numbers jumps. */
+      .num { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 3px solid var(--ink); background: var(--panel); display: grid; place-items: center; font: 900 1.6rem/1 "Overpass", sans-serif; }
+      .num.finish { width: auto; padding: 0 0.9rem; border-radius: 999px; font-size: 1rem; letter-spacing: 0.08em; }
+      h1 { font-weight: 900; font-size: clamp(2.3rem, 4.3vw, 3.9rem); letter-spacing: -0.025em; }
+      .lead { font-size: 1.25rem; max-width: 34rem; }
+      /* text-wrap: wrap (plain filling) instead of the page's "pretty":
+         pretty pulls "classes." down to sit beside the link; plain filling
+         keeps the first sentence whole on line one, with the link after. */
+      .after-action { color: var(--ink-soft); font-size: 1rem; text-wrap: wrap; }
+      /* inline-block makes the link move to the next line as one piece
+         rather than split, e.g. "What happens to" / "your file?". If the
+         screen is narrower than the link (large text on a phone), it still
+         wraps inside itself, so it never runs off the edge. */
+      .after-action a { display: inline-block; }
+      /* Shown on phones only (see the narrow-screen rules): the app needs a
+         wide screen to show every ring side by side, so phone visitors hear
+         it before they tap the button rather than after. */
+      .phone-note { display: none; color: var(--ink-soft); font-size: 1rem; }
+      h2 { font-weight: 800; font-size: clamp(1.9rem, 3.2vw, 2.7rem); letter-spacing: -0.02em; }
+      .obstacle p { max-width: 36rem; }
 
+      /* ── Further obstacles ────────────────────────────────────────────────
+         Each section is one square-edged ground of paper (a .zig ground, or
+         the full-width title block), so reading text is always on solid
+         colour and the grid shows only around it, where the path runs. */
+      .section { padding: var(--leg-gap) var(--edge) 0 var(--gutter); }
+      .section:last-child { padding-bottom: var(--leg-gap); }
+      .file-pair { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 1rem; align-items: center; max-width: 44rem; }
+      /* A file card is drawn as a sheet of paper, not a button: square
+         corners and a thin 1.5px ink edge (buttons keep the thick rounded
+         border, so only things you can click look clickable), with the top
+         right corner folded over. The fold is a ::before square laid over
+         that corner: a linear-gradient cuts it diagonally into the ground
+         colour above (the "missing" corner), a 1.5px ink crease, and a pale
+         flap below. e.g. on paper: white cut, ink crease, pale-blue flap. */
+      .file { position: relative; border: 1.5px solid var(--ink); border-radius: 0; background: var(--panel); padding: 0.9rem 1rem; }
+      .file::before {
+        content: ""; position: absolute; top: -1.5px; right: -1.5px; width: 1.4rem; height: 1.4rem;
+        background: linear-gradient(to bottom left, var(--panel) calc(50% - 0.75px), var(--ink) calc(50% - 0.75px) calc(50% + 0.75px), var(--ground-edge) calc(50% + 0.75px));
+        border-left: 1.5px solid var(--ink); border-bottom: 1.5px solid var(--ink);
+      }
+      /* padding-right keeps the title clear of the folded corner. */
+      .file strong { display: block; font-family: "Overpass", sans-serif; font-weight: 800; font-size: 1.1rem; padding-right: 1.25rem; }
+      .file ul { margin: 0.5rem 0 0; padding-left: 1.1rem; font-size: 1rem; }
+      .file-arrow { width: 3rem; height: 1.6rem; stroke: var(--ink); stroke-width: 3; fill: none; }
+      /* Below 880px the two file cards are too narrow side by side (their
+         titles and list lines wrap), so they stack with the arrow turned
+         to point down. */
+      @media (max-width: 879px) {
+        .file-pair { grid-template-columns: minmax(0, 1fr); max-width: 26rem; }
+        .file-arrow { transform: rotate(90deg); justify-self: center; }
+      }
+      /* The honest limit. The judge's red pen writes only a short lead-in
+         ("Honest limit"), tilted as if jotted in the margin; the claim itself
+         is set in Atkinson Hyperlegible bold, so the most important honest
+         sentence on the page is also the easiest to read. A 3px red-pen rule
+         down the left ties the three lines together as one note. */
+      .judge-note { max-width: 40rem; display: grid; gap: 0.35rem; padding: 0.25rem 0 0.25rem 1rem; border-left: 3px solid var(--pen); }
+      .judge-note .pen { font-size: 1.6rem; line-height: 1; transform: rotate(-2deg); transform-origin: left center; justify-self: start; }
+      .judge-note .claim { font-weight: 700; font-size: 1.25rem; line-height: 1.35; color: var(--ink); }
+      /* 37rem (not 36) keeps "show day." from ending on a line of its own. */
+      .judge-note .why { font-size: 1.0625rem; line-height: 1.55; color: var(--ink-soft); max-width: 37rem; }
+      .nowrap { white-space: nowrap; }
+      /* The account line under the file pair: plain soft-ink text, a fact
+         rather than a warning, so it reads as part of the step. */
+      /* 37rem, 1rem past the usual paragraph limit, so the line fits
+         without leaving "you export." on a line of its own at full width.
+         ".obstacle .export-note" is needed to outrank ".obstacle p". */
+      .obstacle .export-note { color: var(--ink-soft); font-size: 1.0625rem; max-width: 37rem; }
+      /* The quiet link at the foot of section 4: bold ink text with an arrow,
+         clearly a way on, but not a second yellow button. */
+      .next-step a { display: inline-flex; align-items: center; gap: 0.4rem; min-height: 2.75rem; font-weight: 700; font-size: 1.125rem; }
+
+      /* Title block: the boxed table in the corner of every course plan
+         (judge, class, date). Here it holds the founder note and the beta. */
+      .title-block { max-width: 1120px; margin: 0 auto; border: 3px solid var(--ink); background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr); }
+      @media (min-width: 880px) { .title-block { grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); } }
+      .title-block > div { padding: 1.5rem 1.6rem; display: grid; gap: 1rem; align-content: start; }
+      .title-block > div + div { border-top: 3px solid var(--ink); }
+      @media (min-width: 880px) { .title-block > div + div { border-top: 0; border-left: 3px solid var(--ink); } }
+      .founder blockquote { margin: 0; display: grid; gap: 0.9rem; font-size: 1.15rem; max-width: 38rem; }
+      .founder .sig { font-size: 2.2rem; line-height: 1; color: var(--ink); }
+      /* The access table: one row per level, ruled like a course plan's
+         title-block table. Each row is a two-column grid (term, then what
+         it gives) that stacks on narrow screens. The beta row's term is
+         bold ink, since that is the row the block is inviting you into. */
+      .access { margin: 0; border-top: 2px solid var(--ink); }
+      .access > div { display: grid; grid-template-columns: minmax(0, 9.5rem) minmax(0, 1fr); gap: 0.25rem 1rem; padding: 0.6rem 0; border-bottom: 1px solid var(--ground-edge); }
+      .access > div:last-child { border-bottom: 2px solid var(--ink); }
+      .access dt { font-family: "Overpass", sans-serif; font-weight: 700; color: var(--ink-soft); }
+      .access dd { margin: 0; }
+      .access .access-beta dt { color: var(--ink); font-weight: 800; }
+      @media (max-width: 420px) { .access > div { grid-template-columns: minmax(0, 1fr); } }
+      /* On the narrowest phones (e.g. 360px) the beta button's label would
+         wrap onto two lines, so it drops the envelope icon and some side
+         padding; the words alone say what it does. */
+      @media (max-width: 380px) {
+        .title-block .action { padding-left: 1rem; padding-right: 1rem; }
+        .title-block .action svg.icon { display: none; }
+      }
+      .beta-address { color: var(--ink-soft); font-size: 1rem; }
+      /* overflow-wrap: anywhere lets the long address break on a narrow
+         phone with large text instead of pushing the page sideways. */
+      .copy-all { user-select: all; overflow-wrap: anywhere; color: var(--ink); font-weight: 700; }
+
+      /* FAQ: native <details> so every answer opens with a click, Enter or
+         Space and works without JavaScript. */
+      .faq { max-width: 52rem; display: grid; }
+      .faq details { border-bottom: 2px solid var(--ink); background: var(--panel); }
+      .faq details:first-child { border-top: 2px solid var(--ink); }
+      .faq summary { cursor: pointer; list-style: none; display: flex; justify-content: space-between; gap: 1rem; padding: 1rem 0.25rem; font-weight: 700; font-size: 1.15rem; }
+      .faq summary::-webkit-details-marker { display: none; }
+      .faq summary svg.icon { transition: transform 200ms ease-out; margin-top: 0.2rem; }
+      .faq details[open] summary svg.icon { transform: rotate(180deg); }
+      /* Reduced motion: the chevron still flips, just instantly. Placed after
+         the rule above so it wins (same specificity, later in the file). */
+      @media (prefers-reduced-motion: reduce) { .faq summary svg.icon { transition: none; } }
+      .faq details > div { padding: 0 0.25rem 1.1rem; max-width: 46rem; display: grid; gap: 0.75rem; }
+
+      /* FINISH ground: a zigzag ground like the obstacles, holding one row
+         (the FINISH pill, the yellow upload button, a short note) that
+         wraps onto more lines on narrow screens. */
+      .finish-ground { --zig-w: 46rem; }
+      .finish-line { display: flex; align-items: center; gap: 1rem; flex-wrap: wrap; }
+      .finish-line p { color: var(--ink-soft); font-size: 1rem; }
+      /* The foot of the sheet: one line of small print under a 3px rule. */
+      .site-foot { position: relative; z-index: 1; border-top: 3px solid var(--ink); background: var(--panel); padding: 1.25rem 2rem; }
+      .site-foot p { color: var(--ink-soft); font-size: 1rem; }
+      /* Atkinson Hyperlegible slashes its zero (to tell 0 from O), which in a
+         year reads like a typo, so the year alone is set in Overpass. */
+      .year { font-family: "Overpass", sans-serif; font-weight: 400; }
+
+      /* ── Course path ─────────────────────────────────────────────────────
+         One SVG laid over the whole sheet, drawn by drawCoursePath() below:
+         a curved dashed line from obstacle 1 through 2, 3, 4 and the
+         questions to FINISH, swinging through the empty grid between the
+         grounds so it never crosses text. pointer-events: none lets every
+         click pass through it. On phones, where the grounds stack, it is a
+         straight line down the left margin instead (see drawCoursePath). */
+      .course-path { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 2; color: var(--ink); }
+      .course-path path.leg { fill: none; stroke: currentColor; stroke-width: 2.5; stroke-dasharray: 7 7; }
+      .num { position: relative; z-index: 3; }
+
+      /* ── Narrow screens ──────────────────────────────────────────────────
+         The sheet loses its outer margin and every ground goes full width,
+         one under the next. */
       @media (max-width: 640px) {
-        .site-nav > a:not(.btn-sm) { display: none; }
+        body { font-size: 1.0625rem; }
+        .sheet { margin: 0; border-width: 0 0 3px; }
+        .title-strip { padding: 0.75rem 1rem; }
+        .js .menu-toggle[aria-expanded="true"] + ul { padding-left: 1rem; padding-right: 1rem; }
+        /* --gutter is wider than --edge on phones too: the left 1.75rem
+           holds the straight course line (see drawCoursePath). */
+        .sheet { --gutter: 1.75rem; --edge: 0.75rem; --leg-gap: 1.75rem; }
+        .course { padding-top: 1.25rem; }
+        .num { width: 2.75rem; height: 2.75rem; font-size: 1.3rem; }
+        /* Number circle above the text instead of beside it, so the text
+           gets the full width of a phone screen. */
+        .obstacle { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
+        .zig, .hero { padding: 1.1rem; }
+        .title-block > div { padding: 1.25rem 1.1rem; }
+        .lead { font-size: 1.1rem; }
+        .phone-note { display: block; }
+        .title-strip nav ul { gap: 0.25rem 0.9rem; }
+        .obstacle .body { gap: 0.8rem; padding-right: 0.25rem; }
+        .site-foot { padding: 1.25rem 1rem; }
       }
     </style>
-    <script src="https://cdn.jsdelivr.net/npm/basecoat-css@0.3.11/dist/js/all.min.js" defer></script>
   </head>
   <body>
-    <header class="site-header">
-      <span class="logo">Agility Ring Planner</span>
-      <nav class="site-nav">
-        <a href="#features">Features</a>
-        <a href="#beta">Pricing</a>
-        <a href="#docs">Docs</a>
-        <a href="#faq">FAQ</a>
-        <a href="/app" class="btn-sm">Open App</a>
-        <button type="button" class="btn-icon-outline" aria-label="Toggle theme"
-                onclick="document.dispatchEvent(new CustomEvent('basecoat:theme'))">
-          <svg class="icon-dark" width="16" height="16" viewBox="0 0 24 24"
-               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/>
-          </svg>
-          <svg class="icon-light" width="16" height="16" viewBox="0 0 24 24"
-               fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>
-          </svg>
-        </button>
-      </nav>
-    </header>
+    <a class="skip" href="#main">Skip to main content</a>
 
-    <div class="hero">
-      <h1><span class="text-primary">Clash-free</span> ring plans in minutes, not hours</h1>
-      <p>Automatic clash detection and estimated ring timings — turning hours of manual planning into minutes.</p>
-      
-      <!-- <h1>Smarter ring plans giving you <span class="text-primary">fewer clashes</span></h1> -->
-      <!-- <p>Import Agility Plaza spreadsheets, drag and drop classes between rings, detect clashes automatically and export a ready-to-use ring plan.</p> -->
-      <a class="btn" href="/app">Try for free</a>
+    <div class="sheet" id="sheet">
+      <svg class="course-path" id="course-path" aria-hidden="true">
+      </svg>
+      <header class="title-strip">
+        <a class="wordmark" href="/">
+          <svg viewBox="0 0 40 28" aria-hidden="true"><path d="M4 26V4M36 26V4M4 12h32M2 26h6M32 26h6"/></svg>
+          Agility Ring Planner
+        </a>
+        <nav aria-label="Main">
+          <button type="button" class="menu-toggle" id="menu-toggle" aria-expanded="false" aria-controls="main-menu">
+            <svg class="icon bars" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+            <svg class="icon close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            Menu
+          </button>
+          <ul id="main-menu">
+            <li><a href="#beta">Free beta</a></li>
+            <li><a href="#faq">FAQ</a></li>
+            <li><a href="/app/help">Help</a></li>
+            <li><a class="app-link" href="/app">Open the app</a></li>
+            <li>
+              <button type="button" class="theme-toggle" id="theme-toggle" role="switch" aria-checked="false">
+                <span class="switch-label">Dark mode</span>
+                <svg class="icon sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
+                <span class="track" aria-hidden="true"><span class="thumb"></span></span>
+                <svg class="icon moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+              </button>
+            </li>
+          </ul>
+        </nav>
+      </header>
+
+      <main id="main">
+        <!-- The course: obstacles 1 to 3. The space beside obstacle 1 is
+             kept for a short video of the app at work. -->
+        <section class="course" id="course" aria-labelledby="hero-title">
+          <div class="obstacle zig hero" id="hero">
+            <span class="num" data-step aria-hidden="true">1</span>
+            <div class="body">
+              <h1 id="hero-title">See every clash across every ring</h1>
+              <p class="lead">Upload the ring plan spreadsheet from Agility Plaza when a show closes for entries. Agility Ring Planner works out when every class will run, marks where the same height and grade would be in two rings at once, and lets you <strong>fix it before show day</strong>.</p>
+              <div class="action-row">
+                <a class="action" id="hero-action" href="/app">
+                  Upload your ring plan
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+                </a>
+                <!-- Opens the app's upload form with the made-up sample show
+                     already chosen (the app reads ?sample=1 and fetches
+                     downloads/sample-ring-plan.xlsx), so visitors without a ring
+                     plan to hand can still set the name and timings and import. -->
+                <a class="action action-secondary" href="/app?sample=1">Try with sample data</a>
+              </div>
+              <p class="after-action">No account needed to see your clashes and move classes. <a href="#file-privacy">What happens to your file?</a></p>
+              <p class="phone-note">Best on a laptop: it needs room to show every ring.</p>
+            </div>
+          </div>
+
+          <div class="steps">
+            <div class="obstacle zig zig-r">
+              <span class="num" data-step aria-hidden="true">2</span>
+              <div class="body">
+                <h2>Move a class, watch the day change</h2>
+                <p>Drag a class up, down or into another ring. Every start time after it shifts, and clashes are recalculated with each move.</p>
+              </div>
+            </div>
+
+            <div class="obstacle zig zig-l">
+              <span class="num" data-step aria-hidden="true">3</span>
+              <div class="body">
+                <h2>Auto-order each ring</h2>
+                <p>Agility Ring Planner can suggest a new running order for each ring to reduce clashes. It only changes the order, it never moves a class to another ring. The Undo button puts the whole day back while you compare plans. Auto-order is free for beta members.</p>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- Obstacle 4: the round trip, the reason organisers can trust it. -->
+        <section class="section" id="export" aria-labelledby="export-title">
+          <div class="obstacle zig zig-r">
+            <span class="num" data-step aria-hidden="true">4</span>
+            <div class="body">
+              <h2 id="export-title">Send the same file back to Agility Plaza</h2>
+              <p>Upload the original spreadsheet as it is. No reformatting, no retyping. When you are happy, Agility Ring Planner hands back the same Agility Plaza file with your new class order, ready to import back in.</p>
+              <div class="file-pair">
+                <div class="file">
+                  <strong>Ring plan from Agility Plaza</strong>
+                  <ul>
+                    <li>Overview tab</li>
+                    <li>One tab per show day</li>
+                    <li>Rings, judges, classes, entries</li>
+                  </ul>
+                </div>
+                <svg class="file-arrow" viewBox="0 0 48 24" aria-hidden="true"><path d="M2 12h42M34 3l10 9-10 9"/></svg>
+                <div class="file">
+                  <strong>The same file, reordered</strong>
+                  <ul>
+                    <li>Overview tab left exactly as it was</li>
+                    <li>Every Agility Plaza class ID kept</li>
+                    <li>Class names kept as in the original</li>
+                  </ul>
+                </div>
+              </div>
+              <!-- Said here, next to the promise of the file coming back, so
+                   nobody finds out about the account only when they try to
+                   export. The export button asks anyone without one to sign up. -->
+              <p class="export-note">Exporting needs a free account. You'll be asked to create one when you export.</p>
+              <div class="judge-note">
+                <p class="pen">Honest limit</p>
+                <p class="claim">No planner can promise a <span class="nowrap">clash-free</span> show.</p>
+                <p class="why">Handlers withdraw on the day and some courses run long. Agility Ring Planner shows you every clash it can see, so you can fix them before show day.</p>
+              </div>
+              <!-- A quiet next step at the moment trust peaks (the file comes
+                   back intact), without adding another button. -->
+              <p class="next-step"><a href="/app">Upload your ring plan <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></a></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- FAQ, then a link out to the full help page in the app. -->
+        <section class="section" id="faq" aria-labelledby="faq-title">
+          <div class="obstacle zig zig-r">
+            <span class="num" data-step aria-hidden="true">?</span>
+            <div class="body">
+              <h2 id="faq-title">Questions organisers ask</h2>
+              <div class="faq">
+                <details name="faq">
+                  <summary>Do I need an account?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div><p>Not to try it. Upload a ring plan and you can see the clashes and move classes straight away. To save a plan or export it back for Agility Plaza you'll need a free account, and you'll be asked to create one when you save or export. A free account keeps one saved plan at a time. Auto-order and unlimited saved plans are free for beta members: <a href="mailto:info@agilityringplanner.com?subject=Join%20the%20beta">email me to join</a>.</p></div>
+                </details>
+                <!-- id="file-privacy" lets the link under the first upload
+                     button jump here; the script below opens the answer. -->
+                <details name="faq" id="file-privacy">
+                  <summary>What happens to the files I upload?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div>
+                    <!-- One plain line first, made only from the full text
+                         below, for readers who want the short answer. -->
+                    <p><strong>In short: Agility Ring Planner reads your spreadsheet to build the timings, then throws the file away. Only plans you save with an account are kept, and you can delete them at any time.</strong></p>
+                    <p>Agility Ring Planner reads the spreadsheet you upload to build your show schedule. The file itself is not kept. If you save the plan with an account, the schedule built from it is stored so you can come back to it and edit it. A saved plan typically contains ring numbers, class names, run counts, start times and judge details. It isn't used for anything else, it isn't sold, and it's shared only with the service providers needed to run the app.</p>
+                    <p>Saved plans are stored with Supabase, the database provider, in West EU (Ireland). They are protected in transit using HTTPS and encrypted at rest by Supabase. There's no additional encryption on the plan contents, so please don't upload anything you wouldn't want held on a standard cloud service, such as bank details. Only your account can see your saved plans, and only the person who runs Agility Ring Planner can reach the underlying database.</p>
+                    <p>A saved plan is kept until you delete it. You can delete a plan at any time from <strong>Saved plans</strong> in the app, or email <a href="mailto:info@agilityringplanner.com">info@agilityringplanner.com</a> to have it deleted for you. Deleted plans are removed from the live systems straight away and cannot be restored.</p>
+                    <p>If your spreadsheet includes personal information about other people, such as judges' or competitors' names, you're responsible for having a proper basis to share it with Agility Ring Planner, which handles it only on your instructions. Contact <a href="mailto:info@agilityringplanner.com">info@agilityringplanner.com</a> with any questions or to exercise your data protection rights.</p>
+                  </div>
+                </details>
+                <details name="faq">
+                  <summary>Which classes does it understand?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div><p>Any class in an Agility Plaza ring plan, including graded and combined classes across every grade range and height. If a class doesn't come through on import, <a href="mailto:info@agilityringplanner.com">message me</a> and I'll get it added.</p></div>
+                </details>
+                <details name="faq">
+                  <summary>How does it spot a clash?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div><p>It works out how long every class will take from its entries, then marks anywhere the same height and grade would be running in more than one ring at the same time. Every time you move a class, the timings and clashes are worked out again.</p></div>
+                </details>
+                <details name="faq">
+                  <summary>Can I use my own show's timings?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div><p>Yes. Set how long an agility or jumping run takes, how long walking and course changes take, and a lunch break of 30 minutes or more. Breaks can be added to or removed from any ring and count in the timings like a class.</p></div>
+                </details>
+                <details name="faq">
+                  <summary>Will my show be completely clash-free?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div><p>No planner can promise that; see the <a href="#export">honest limit under step 4</a>. What Agility Ring Planner does is the timing sums, so you see every clash it can find and can fix them before show day.</p></div>
+                </details>
+                <details name="faq">
+                  <summary>Can I use it on my phone?<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></summary>
+                  <div><p>Agility Ring Planner is built for a laptop or desktop, where you have the spreadsheet and the room to see every ring at once.</p></div>
+                </details>
+              </div>
+              <p><a href="/app/help">Read the full help</a></p>
+            </div>
+          </div>
+        </section>
+
+        <!-- FINISH: the last stop on the course, and the page's closing
+             action. The FINISH pill is the final circle the course path
+             runs into (data-step), on its own panel ground like the
+             obstacles before it. -->
+        <section class="section" id="finish" aria-label="Finish">
+          <div class="zig zig-l finish-ground">
+            <div class="finish-line">
+              <span class="num finish" data-step aria-hidden="true">FINISH</span>
+              <a class="action" href="/app">
+                Upload your ring plan
+                <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+              </a>
+              <p>No account needed to see your clashes.</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Title block: founder note and the free beta. It comes after
+             FINISH, off the course, the way a course plan's title block
+             sits in a corner of the sheet rather than on the route. -->
+        <section class="section" id="beta" aria-labelledby="beta-title">
+          <div class="title-block">
+            <div class="founder">
+              <p class="sig pen">Hello</p>
+              <blockquote>
+                <p>I love going to agility competitions with my dog. I don't love waiting around for hours for the next class to start, or worrying about potential clashes with classes.</p>
+                <p>Many times I've thought, surely there must be a tool that can help show organisers create a better ring plan for the competitors. Then I stopped thinking about it and created it myself.</p>
+                <p>After all, I'm just an agility handler standing in front of a ring plan hoping for a fun day out with my dog.</p>
+                <p class="sig pen">Kajsa</p>
+              </blockquote>
+              <p><a href="mailto:info@agilityringplanner.com">Message me: info@agilityringplanner.com</a></p>
+            </div>
+            <div>
+              <h2 id="beta-title">Join the beta: everything free until launch</h2>
+              <p>I'm shaping Agility Ring Planner with real shows and real ring plans. Join the beta and I'll switch on every feature for you. No card needed.</p>
+              <!-- What each level of access gives, as a ruled table like the
+                   boxed details on a course plan. A <dl> (description list)
+                   pairs each term (<dt>, e.g. "Free account") with what it
+                   means (<dd>), and screen readers announce it as a list. -->
+              <dl class="access">
+                <div><dt>No account</dt><dd>See every clash and move classes</dd></div>
+                <div><dt>Free account</dt><dd>Export back to Agility Plaza and keep one saved plan</dd></div>
+                <div class="access-beta"><dt>Beta, free by email</dt><dd>Auto-order your rings, save as many plans as you like, and have a say in what I build next</dd></div>
+              </dl>
+              <!-- Ink-outlined, not yellow: yellow is kept for the one
+                   main action, uploading a ring plan. This button opens
+                   the visitor's email app with the subject filled in. -->
+              <div>
+                <a class="action action-secondary" href="mailto:info@agilityringplanner.com?subject=Join%20the%20beta">
+                  Email me to join the beta
+                  <svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="1"/><path d="m3 7 9 6 9-6"/></svg>
+                </a>
+              </div>
+              <!-- The same address as plain text, for visitors whose browser
+                   has no email app set up (e.g. they use Gmail in a browser),
+                   where the button above opens nothing. user-select: all lets
+                   one click select the whole address for copying. -->
+              <p class="beta-address">No email app? Write to <span class="copy-all">info@agilityringplanner.com</span> with the subject "Join the beta".</p>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <!-- The foot of the sheet: copyright, contact and a way back up. -->
+      <footer class="site-foot">
+        <p>&copy; <span class="year">2026</span> Agility Ring Planner. Made by Kajsa for agility show organisers. Questions? <a href="mailto:info@agilityringplanner.com">info@agilityringplanner.com</a> · <a href="#main">Back to the top</a></p>
+      </footer>
     </div>
 
-    <div class="features" id="features">
-      <div class="card">
-        <header>
-          <h2>Upload ring plan from Agility Plaza</h2>
-        </header>
-        <section>
-          <p class="text-sm text-muted-foreground">Upload your ring plan spreadsheet from Agility Plaza. Every ring, judge, class, grade, and height is automatically parsed.</p>
-        </section>
-      </div>
-      <div class="card">
-        <header>
-          <h2>Automatic clash detection</h2>
-        </header>
-        <section>
-          <p class="text-sm text-muted-foreground">Instantly see which heights and grades would run at the same time, with precise timing across all rings.</p>
-        </section>
-      </div>
-      <div class="card">
-        <header>
-          <h2>Drag-and-drop scheduling</h2>
-        </header>
-        <section>
-          <p class="text-sm text-muted-foreground">Reorder classes within a ring or move them between rings. Timing and clashes update in real time.</p>
-        </section>
-      </div>
-      <div class="card">
-        <header>
-          <h2>Export back to spreadsheet</h2>
-        </header>
-        <section>
-          <p class="text-sm text-muted-foreground">Produces an Agility Plaza-compatible spreadsheet, preserving all original metadata and identifiers.</p>
-        </section>
-      </div>
-    </div>
+    <script>
+      // ── Course path ─────────────────────────────────────────────────────
+      /** Draws the dashed course path that links the obstacle circles in
+          order (1, 2, 3, 4, ?, FINISH) as one smooth line, with no
+          arrowheads. Each circle is marked in the HTML with a data-step
+          attribute, and its ground (the panel it sits beside) is the
+          nearest .zig around it.
+          The line enters every circle at the top and leaves at the bottom.
+          After a circle it runs straight down the blank margin beside that
+          ground, then an S-bend carries it across the open grid to the top
+          of the next circle. When a block marked data-path-avoid lies
+          between two circles, the line first bends to the left
+          rail (the line through circle 1, in the left margin), runs down
+          past the block, then bends to the next circle.
+          An S-bend is a cubic Bézier ("C x1 y1, x2 y2, x y" in SVG path
+          language): a start point, two control points that pull the line
+          like magnets, and an end point. Both control points sit straight
+          above or below their end, so the line leaves and arrives vertically
+          and joins the straight runs without a kink.
+          All values are pixels relative to the sheet. Runs again whenever
+          the sheet changes size, e.g. an FAQ opening. */
+      // True at phone widths (the same 640px breakpoint as the CSS), where
+      // the course is drawn as one straight line instead of S-bends.
+      const phone = window.matchMedia('(max-width: 640px)');
+      function drawCoursePath() {
+        const svg = document.getElementById('course-path');
+        if (getComputedStyle(svg).display === 'none') return;
+        svg.querySelectorAll('path.leg').forEach((p) => p.remove());
+        const sheet = document.getElementById('sheet');
+        const base = sheet.getBoundingClientRect();
+        const ox = base.left + sheet.clientLeft;
+        const oy = base.top + sheet.clientTop;
+        const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left - ox, right: r.right - ox, top: r.top - oy, bottom: r.bottom - oy, cx: (r.left + r.right) / 2 - ox, cy: (r.top + r.bottom) / 2 - oy }; };
+        const steps = [...document.querySelectorAll('[data-step]')];
+        const stops = steps.map(box);
+        const grounds = steps.map((el) => box(el.closest('.zig') || el));
+        const avoid = [...document.querySelectorAll('[data-path-avoid]')].map(box);
+        const rail = stops[0].cx;
+        const gap = 7;
+        /** S-bend from (x0, y0) down to (x1, y1), vertical at both ends.
+            Returns an SVG path fragment that continues the current path. */
+        const bend = (x0, y0, x1, y1) => {
+          if (Math.abs(x1 - x0) < 2) return ` V ${y1}`;
+          const k = (y1 - y0) * 0.55;
+          return ` C ${x0} ${y0 + k}, ${x1} ${y1 - k}, ${x1} ${y1}`;
+        };
+        // Phones: the grounds stack full width, so there is no empty side
+        // for S-bends. Instead the line runs straight down the middle of
+        // the left margin (x = half the first ground's left edge, e.g. 14px
+        // on a phone), with a short level tick out of the left of each
+        // circle and into the next. The ticks only cross the ground's
+        // padding, never its text. If a circle ever sits too close to the
+        // margin to tick into, the line stops just above it instead.
+        if (phone.matches) {
+          const railX = grounds[0].left / 2;
+          const last = stops[stops.length - 1];
+          const reaches = (s) => s.left - gap > railX + gap;
+          // One straight run from circle 1's middle down to the last stop,
+          // then one separate tick ("M" starts a new piece of line) out to
+          // each circle the line can reach.
+          let d = `M ${railX} ${stops[0].cy} V ${reaches(last) ? last.cy : last.top - gap}`;
+          for (const s of stops) {
+            // Drawn from the circle outwards, so the dash pattern starts
+            // with a dash right beside the circle rather than a gap.
+            if (reaches(s)) d += ` M ${s.left - gap} ${s.cy} H ${railX}`;
+          }
+          const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          leg.setAttribute('class', 'leg');
+          leg.setAttribute('d', d);
+          svg.append(leg);
+          return;
+        }
+        for (let i = 0; i < stops.length - 1; i++) {
+          const a = stops[i], b = stops[i + 1];
+          // Out of the bottom of the circle and down beside its ground.
+          const yA = Math.max(a.bottom + gap, grounds[i].bottom);
+          let d = `M ${a.cx} ${a.bottom + gap} V ${yA}`;
+          let x = a.cx, y = yA;
+          const between = avoid.filter((v) => v.top >= yA && v.bottom <= b.top);
+          if (between.length) {
+            // Bend to the left rail, then run down past the blocks.
+            const top = Math.min(...between.map((v) => v.top));
+            const bottom = Math.max(...between.map((v) => v.bottom));
+            d += bend(x, y, rail, top) + ` V ${bottom}`;
+            x = rail; y = bottom;
+          }
+          d += bend(x, y, b.cx, b.top - gap);
+          const leg = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+          leg.setAttribute('class', 'leg');
+          leg.setAttribute('d', d);
+          svg.append(leg);
+        }
+      }
 
-    <section class="beta-band" id="beta">
-      <div class="beta-band-inner">
-        <span class="badge">BETA</span>
-        <h2>All Pro features are free while we're in beta</h2>
-        <p>Agility Ring Planner is in beta, and we're shaping it together with real shows and real ring plans. Until launch, every Pro feature is free — no card, no catch.</p>
-        <div class="beta-perks">
-          <span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-            Unlimited saved plans
-          </span>
-          <!-- <span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-            Share plans with your show team
-          </span> -->
-          <span>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>
-            A say in what we build next
-          </span>
-        </div>
-        <a class="btn" href="/app">Join the beta</a>
-      </div>
-    </section>
+      // ── Dark mode switch ────────────────────────────────────────────────
+      /*
+        The switch flips between the paper sheet and the dark print.
+        aria-checked="true" means dark mode is on, so screen readers hear
+        "Dark mode, switch, on". The choice is saved under the same
+        localStorage key the head script reads ("themeMode", value "light"
+        or "dark"), so it is applied before the next page load paints.
+      */
+      const toggle = document.getElementById('theme-toggle');
+      // matchMedia returns a live object whose .matches says whether the
+      // operating system is currently set to dark.
+      const osDark = window.matchMedia('(prefers-color-scheme: dark)');
+      /** True when the page is currently dark: the saved choice if there is
+          one, otherwise the operating system's setting. */
+      function isNight() {
+        const t = document.documentElement.dataset.theme;
+        return t ? t === 'dark' : osDark.matches;
+      }
+      /** Moves the switch's thumb (via aria-checked) to match the current theme. */
+      function syncToggle() { toggle.setAttribute('aria-checked', String(isNight())); }
+      toggle.addEventListener('click', () => {
+        const next = isNight() ? 'light' : 'dark';
+        document.documentElement.dataset.theme = next;
+        try { localStorage.setItem('themeMode', next); } catch (_) {}
+        syncToggle();
+      });
+      osDark.addEventListener('change', syncToggle);
+      syncToggle();
 
-    <section class="docs" id="docs">
-      <h2>Documentation</h2>
-      <section class="accordion">
-        <details name="docs" id="getting-started">
-          <summary>Getting started</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Create a ring plan for your show by uploading your Agility Plaza ring plan spreadsheet with all entries. Rings, judges, classes, grades, and heights are parsed automatically — you'll see your full ring plan laid out ring by ring within seconds.</p>
-          </section>
-        </details>
-         <details name="docs" id="exporting">
-          <summary>Use your preferred show timings</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">You can define the timing preferences for your show, 30 min or 60 min lunch breaks, how long an estimated agility or jumping run would take, course changing and walking and so on.</p>
-          </section>
-        </details>
-        <details name="docs" id="importing">
-          <summary>Importing a spreadsheet</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Agility Ring Planner accepts the standard Agility Plaza ring plan export. Upload it as-is — no reformatting needed. All original metadata and identifiers are preserved so your export stays fully compatible.</p>
-          </section>
-        </details>
-        <details name="docs" id="scheduling">
-          <summary>Scheduling classes</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Drag and drop classes to reorder them within a ring or move them between rings. Timings recalculate as you go, and any clashes the change introduces or resolves are flagged immediately.</p>
-          </section>
-        </details>
-        <details name="docs" id="exporting">
-          <summary>Exporting</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">When you're happy with the plan, export it back to an Agility Plaza-compatible spreadsheet, ready to upload — with every original identifier intact.</p>
-          </section>
-        </details>
-        <details name="docs" id="exporting">
-          <summary>Save multiple plans</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Create an account to save and manage multiple ring plans at the same time.</p>
-          </section>
-        </details>
-      </section>
-    </section>
+      // ── Narrow-screen menu ──────────────────────────────────────────────
+      /*
+        The Menu button opens and closes the link list below 936px. It
+        closes again when a link is chosen (most links jump within this
+        page), when Escape is pressed (focus goes back to the button), when
+        a click lands outside the header, and when the window grows past the
+        breakpoint, so the menu is never left open where it no longer shows.
+      */
+      const menuBtn = document.getElementById('menu-toggle');
+      const header = menuBtn.closest('header');
+      const wide = window.matchMedia('(min-width: 936px)');
+      /** Opens (true) or closes (false) the menu by setting aria-expanded,
+          which the CSS reads to show or hide the list. */
+      function setMenu(open) { menuBtn.setAttribute('aria-expanded', String(open)); }
+      const menuOpen = () => menuBtn.getAttribute('aria-expanded') === 'true';
+      menuBtn.addEventListener('click', () => setMenu(!menuOpen()));
+      document.getElementById('main-menu').addEventListener('click', (e) => {
+        if (e.target.closest('a')) setMenu(false);
+      });
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && menuOpen()) { setMenu(false); menuBtn.focus(); }
+      });
+      document.addEventListener('click', (e) => {
+        if (menuOpen() && !header.contains(e.target)) setMenu(false);
+      });
+      // Keyboard users: tabbing out of the header closes the menu, so the
+      // next focused element (e.g. "Upload your ring plan") is never
+      // hidden under the open panel (WCAG 2.4.11 Focus Not Obscured).
+      // focusout fires on the header whenever focus leaves any element in
+      // it; e.relatedTarget is the element receiving focus, or null when
+      // focus goes nowhere (e.g. a click on the panel's blank padding),
+      // which should leave the menu open.
+      header.addEventListener('focusout', (e) => {
+        if (menuOpen() && e.relatedTarget && !header.contains(e.relatedTarget)) setMenu(false);
+      });
+      wide.addEventListener('change', () => setMenu(false));
 
-    <section class="docs" id="faq">
-      <h2>FAQ</h2>
-      <section class="accordion">
-        <details name="faq" id="faq-formats">
-          <summary>Which class formats are supported?</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Any class that appears in an Agility Plaza ring plan is supported, including graded and combined classes across all grade combinations and heights. If your class doesn't appear on import, contact us and we will get it added.</p>
-          </section>
-        </details>
-        <details name="faq" id="faq-clash">
-          <summary>How does clash detection work?</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Agility Ring Planner calculates the running time of every class from its entries and flags where the same grade and height combination would be running in more than one ring at the same time. As you make changes, the planner updates the timing calculations in real-time to ensure no conflicts arise.</p>
-          </section>
-        </details>
-        <details name="faq" id="faq-clash">
-          <summary>Will this make my show 100% clash-free?</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">While Agility Ring Planner helps minimize clashes, it cannot guarantee a completely clash-free show. Handlers withdraw on the day, judges have an extra long course and unforeseen circumstances can still lead to clashes. Agility Ring Planner is designed to automate the calculation process and reduce the time you spend on working out class timings.</p>
-          </section>
-        </details>
-        <details name="faq" id="faq-lunch">
-          <summary>Can I add a lunch break?</summary>
-          <section>
-            <p class="text-sm text-muted-foreground">Yes — breaks can be added, or removed, to any ring and are factored into the timing calculations just like a class.</p>
-          </section>
-        </details>
-      </section>
-    </section>
+      // ── Links to an FAQ answer ──────────────────────────────────────────
+      /** Opens the FAQ answer a link points at, e.g. "What happens to your
+          file?" goes to #file-privacy, so the visitor lands on the answer
+          rather than on a closed question. Runs on load (for a shared link)
+          and whenever the address's #part changes. */
+      function openFromHash() {
+        const target = document.getElementById(decodeURIComponent(location.hash.slice(1)));
+        if (target && target.tagName === 'DETAILS') target.open = true;
+      }
+      window.addEventListener('hashchange', openFromHash);
+      openFromHash();
 
-    <footer class="site-footer">
-      &copy; 2026 All rights reserved. Built for agility show organisers.
-    </footer>
+      // Redraw the course path whenever anything changes the sheet's size:
+      // the window, fonts finishing loading, or an FAQ answer opening. A
+      // ResizeObserver calls back on every size change.
+      new ResizeObserver(() => drawCoursePath()).observe(document.getElementById('sheet'));
+      document.fonts?.ready.then(drawCoursePath);
+    </script>
   </body>
 </html>

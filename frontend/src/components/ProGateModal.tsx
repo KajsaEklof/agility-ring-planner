@@ -2,9 +2,12 @@ import { Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 
-// Where beta testers get in touch to be granted access.
-// TODO: confirm the contact channel before the beta announcement post.
-const BETA_CONTACT_URL = 'mailto:kajsa.eklof@comnoco.com?subject=Ring%20Planner%20beta%20access'
+// Where beta testers get in touch to be granted access. A "mailto:" link opens
+// the visitor's email app with the address filled in; the "?subject=" part
+// pre-fills the subject line ("%20" is an encoded space, so this reads
+// "Join the beta"). It matches the landing page's join links, so every beta
+// request arrives with the same subject.
+const BETA_CONTACT_URL = 'mailto:info@agilityringplanner.com?subject=Join%20the%20beta'
 
 interface Props {
   open: boolean

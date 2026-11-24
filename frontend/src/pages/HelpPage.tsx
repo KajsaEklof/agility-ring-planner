@@ -102,7 +102,9 @@ const FAQS: { id: string; question: string; answer: React.ReactNode }[] = [
       <p>
         Click <strong>Export</strong> at the top of the planner to download an .xlsx file. Your plan
         is saved first, then exported in the same format Agility Plaza produced, so it can go
-        straight back in. Exporting is available to beta accounts.
+        straight back in. You'll need a free account to export, and you'll be prompted to create
+        one if you don't have one yet. Because the plan is saved first, it counts towards a free
+        account's one saved plan; beta accounts can save as many as they like.
       </p>
     ),
   },
