@@ -7,8 +7,8 @@ import { TriangleAlert } from 'lucide-react'
  * Why a shared component: colour alone must never carry a clash (a colour-blind
  * organiser, or a greyscale printout, would lose it), so every place that marks
  * a clash pairs the red with an icon and a word. Keeping that pairing in one
- * file means the card, the day tab, the page header and the stats bar cannot
- * drift apart.
+ * file means the card, the day tab, the toolbar's clash count and the clash
+ * list cannot drift apart.
  *
  * Props:
  * - `children`: the words to show, e.g. "Clash" on a card or "3 clashes" in a

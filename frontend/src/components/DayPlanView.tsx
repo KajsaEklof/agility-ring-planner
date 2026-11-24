@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { PanelBottom, PanelRight, PlusCircle, Sparkles } from 'lucide-react'
+import { CircleCheck, PanelBottom, PanelRight, PlusCircle, Sparkles } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -43,6 +43,7 @@ import UnassignedColumn from './UnassignedColumn'
 import RingEditDialog from './RingEditDialog'
 import AutoOrderPanel from './AutoOrderPanel'
 import TimeAxis from './TimeAxis'
+import { ToolbarPortal } from '../lib/ToolbarSlot'
 
 interface Props {
   day: DayPlan
@@ -772,16 +773,19 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       onDragOver={handleDragOver}
       onDragEnd={handleDragEnd}
     >
-      {/* Stats bar */}
-      <div className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-muted-foreground shrink-0">
-        <span className="whitespace-nowrap">{currentDay.rings.length} ring{currentDay.rings.length !== 1 ? 's' : ''}</span>
-        <span className="whitespace-nowrap">
-          {currentDay.rings.reduce((n, r) => n + (r.slots ?? []).length, 0)} classes
-        </span>
-        <span className="whitespace-nowrap">
-          {currentDay.rings.reduce((n, r) =>
-            n + (r.slots ?? []).reduce((m, s) => m + s.class.entries, 0), 0)} entries
-        </span>
+      {/* This day's controls, drawn into the plan page's single toolbar rather
+          than in a row of their own above the board (see lib/ToolbarSlot.tsx).
+          They still live here because they use this day's state. */}
+      <ToolbarPortal>
+        {totalClashes === 0 && (
+          // Course green with a tick and the words, so the state is never green
+          // alone. It describes this day's plan as it stands, not the show:
+          // withdrawals and long courses can still cause clashes on the day.
+          <span className="flex items-center gap-1 whitespace-nowrap text-sm font-medium text-ok">
+            <CircleCheck aria-hidden="true" className="size-4" />
+            No clashes
+          </span>
+        )}
         {totalClashes > 0 && (
           <>
             {/* The count is a button, not a dropdown: it opens a panel that appears
@@ -798,7 +802,6 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
                 render={
                   <Button
                     ref={clashToggleRef}
-                    size="sm"
                     variant="outline"
                     onClick={() => setClashListOpen(open => !open)}
                     aria-expanded={clashListOpen}
@@ -813,44 +816,54 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
               />
               <TooltipContent>{clashListOpen ? 'Hide' : 'Show'} the list of clashes</TooltipContent>
             </Tooltip>
-            <Button size="sm" variant="outline" onClick={showNextClash} disabled={details.length === 0}>
+            <Button variant="outline" onClick={showNextClash} disabled={details.length === 0}>
               Next clash
+              {/* Where "Next clash" has got to, e.g. "2 of 7", inside the
+                  button so the toolbar does not shift when it appears. Shown
+                  only while a pair is outlined on the board (the outline fades
+                  after a few seconds), so it never lingers as a stale number. */}
+              {focusedClassNums.size > 0 && clashCursor > 0 && details.length > 0 && (
+                <span className="text-muted-foreground tabular-nums">
+                  {((clashCursor - 1) % details.length) + 1}/{details.length}
+                </span>
+              )}
             </Button>
-            {/* Where "Next clash" has got to, e.g. "2 of 7". Shown only while a
-                pair is outlined on the board (the outline fades after a few
-                seconds), so it never lingers as a stale number. */}
-            {focusedClassNums.size > 0 && clashCursor > 0 && details.length > 0 && (
-              <span className="whitespace-nowrap tabular-nums">
-                {((clashCursor - 1) % details.length) + 1} of {details.length}
-              </span>
-            )}
           </>
-        )}
-
-        {/* First-visit hint, in the stats row beside the controls it is about,
-            so it never covers a class card. It takes no extra height while it
-            fits on the row, and wraps onto its own line on a narrower window.
-            "Got it" dismisses it for good. */}
-        {!moveHintDismissed && (
-          <span className="flex items-center gap-2 text-foreground">
-            Drag a class, or select it and choose Move.
-            <Button size="sm" variant="outline" onClick={dismissMoveHint}>
-              Got it
-            </Button>
-          </span>
         )}
 
         {/* Sits beside the clash count because that is the number it moves. */}
         <Button
-          size="sm"
           variant={totalClashes > 0 ? 'default' : 'outline'}
-          className="ml-auto"
           onClick={() => setAutoOrderOpen(true)}
         >
-          <Sparkles size={14} />
+          <Sparkles aria-hidden="true" />
           Auto-order
         </Button>
-      </div>
+
+        {/* Ring, class and entry counts for the day: reference figures, so
+            they sit at the far end of the row (`ml-auto`) and are left out
+            below 1024px wide (`lg:`) where the row has no room to spare. */}
+        <span className="ml-auto hidden whitespace-nowrap text-sm text-muted-foreground tabular-nums lg:inline">
+          {currentDay.rings.length} ring{currentDay.rings.length !== 1 ? 's' : ''}
+          {' · '}
+          {currentDay.rings.reduce((n, r) => n + (r.slots ?? []).length, 0)} classes
+          {' · '}
+          {currentDay.rings.reduce((n, r) =>
+            n + (r.slots ?? []).reduce((m, s) => m + s.class.entries, 0), 0)} entries
+        </span>
+      </ToolbarPortal>
+
+      {/* First-visit hint. It cannot fit in the toolbar, so it takes one slim
+          line above the board, and only until the organiser has moved a class
+          or pressed "Got it"; after that the line is gone for good. */}
+      {!moveHintDismissed && (
+        <p className="mb-2 flex shrink-0 items-center gap-2 text-sm">
+          Drag a class, or select it and choose Move.
+          <Button size="sm" variant="outline" onClick={dismissMoveHint}>
+            Got it
+          </Button>
+        </p>
+      )}
 
       {/* Always present, even when empty: a screen reader only speaks changes
           to a live region that already existed on the page. */}
@@ -862,7 +875,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
           over the right-hand edge as a drawer, so the cards keep their full
           width and opening it does not reflow anything. `relative` anchors that
           drawer. */}
-      <div className="relative mt-3 flex min-h-0 flex-1 flex-col gap-3 2xl:flex-row">
+      <div className="relative flex min-h-0 flex-1 flex-col gap-3 2xl:flex-row">
       {/* The board is its own scroll viewport in both axes, which is what lets
           the time gutter stick left and the ring headers stick top. Page-level
           scrolling would leave them anchored to a box that never scrolls. */}

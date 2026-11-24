@@ -1,14 +1,18 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { CircleCheck, Download, Settings, Save } from 'lucide-react'
+import { Download, Settings, Save } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Separator } from '@/components/ui/separator'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { authFetch } from '@/lib/api'
 import { useAuth } from '@/lib/AuthContext'
+import { ToolbarSlotProvider } from '@/lib/ToolbarSlot'
 import type { ShowPlan, DayPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
+import { shortDayLabel } from '../lib/dayLabel'
+import AppMenu from '../components/AppMenu'
 import ClashTag from '../components/ClashTag'
 import DayPlanView from '../components/DayPlanView'
 import SettingsDrawer from '../components/SettingsDrawer'
@@ -20,11 +24,29 @@ interface Props {
   onSaved: (id: string) => void
 }
 
+/**
+ * The plan board page (`/plan`): one toolbar across the top (`PlanToolbar`
+ * below) and the selected day's board filling the rest of the window.
+ *
+ * Inputs:
+ * - `plan`: the imported show, e.g. a two-day show with four rings each.
+ * - `onPlanChange`: called with the whole updated show after any edit.
+ * - `savedPlanId`: the plan's id in the organiser's account, or null if it has
+ *   never been saved.
+ * - `onSaved`: called with the new id after the first save.
+ *
+ * It owns saving and exporting (both need a real account) and the show
+ * settings drawer; each day board owns its own moves and clash navigation.
+ */
 export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: Props) {
   const { requireAccount, showProGate } = useAuth()
   const [exporting, setExporting] = useState(false)
   const [saving, setSaving] = useState(false)
   const [settingsOpen, setSettingsOpen] = useState(false)
+  // The toolbar's empty slot element, once it has been drawn (null before).
+  // Kept in state, not a plain ref, so that the day board re-renders and fills
+  // the slot as soon as it exists (see ToolbarSlot.tsx).
+  const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
 
   const updateDay = (index: number, day: DayPlan) => {
     const dayPlans = [...plan.dayPlans]
@@ -40,7 +62,6 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
     })
   }
 
-  const totalClashes = plan.dayPlans.reduce((n, d) => n + (d.clashes?.length ?? 0), 0)
 
   // Saves the plan (POST first time, PATCH thereafter) and returns the saved
   // plan id, or null when the save was rejected — a free-tier quota rejection
@@ -128,97 +149,59 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   const exportPlan = () => requireAccount(doExport)
   const savePlan = () => requireAccount(doSave)
 
+  const hasDays = plan.dayPlans.length > 0
+
   return (
     // h-full (fill the area AppShell gives us) rather than min-h-full: the board
     // below scrolls internally, so the page itself must not. That bounded height
-    // is what gives the ring headers and time gutter something to stick to. It
-    // must be h-full, not h-screen: the navigation bar sits above this page, so
-    // a full-window height here would overflow the area by the nav bar's height.
-    <div className="h-full bg-background flex flex-col overflow-hidden">
-      {/* Header */}
-      <header className="border-b bg-background/95 backdrop-blur z-10 shrink-0">
-        <div className="max-w-screen-2xl mx-auto px-6 py-2 flex flex-wrap items-center gap-x-4 gap-y-2">
-          {/* Name and show ID share one line (the ID is reference information,
-              not a second heading), which saves a row of height for the board.
-              The row wraps (`flex-wrap`): on a narrow or zoomed window the
-              buttons drop to a second line instead of squeezing the show name
-              down to nothing. */}
-          <div className="flex min-w-0 max-w-full items-baseline gap-3">
-            <h1 className="truncate text-lg font-semibold tracking-tight">
-              {plan.showName}
-            </h1>
-            {plan.identifier && (
-              <p className="whitespace-nowrap text-xs text-muted-foreground">Agility Plaza Show ID: {plan.identifier}</p>
-            )}
-          </div>
-          <div className="ml-auto flex items-center gap-3">
-            {totalClashes > 0 && (
-              <ClashTag solid className="text-sm">
-                {totalClashes} clash{totalClashes !== 1 ? 'es' : ''}
-              </ClashTag>
-            )}
-            {totalClashes === 0 && plan.dayPlans.length > 0 && (
-              // Course green (6:1 on white) with a tick and the words, so the
-              // state is never green alone. The earlier green-600 was ~3.3:1.
-              <Badge variant="outline" className="gap-1 border-ok text-ok">
-                <CircleCheck aria-hidden="true" />
-                Clash-free
-              </Badge>
-            )}
-            <Separator orientation="vertical" className="h-6" />
-            <Button
-              variant="ghost"
-              onClick={() => setSettingsOpen(true)}
-              className="gap-1.5"
-            >
-              <Settings size={14} />
-              Show settings
-            </Button>
-<Button variant="ghost" onClick={savePlan} disabled={saving} className="gap-1.5 min-w-[90px]">
-              <Save size={14} />
-              {saving ? 'Saving…' : savedPlanId ? 'Save' : 'Save plan'}
-            </Button>
-            <Button  variant="outline" onClick={exportPlan} disabled={exporting} className="min-w-[110px]">
-              <Download size={14} />
-              {exporting ? 'Exporting…' : 'Export'}
-            </Button>
-          </div>
-        </div>
-      </header>
+    // is what gives the ring headers and time gutter something to stick to.
+    //
+    // The day tabs (`Tabs`) wrap the whole page, toolbar included, because the
+    // tab buttons (`TabsList`) live in the toolbar while the day boards
+    // (`TabsContent`) sit below it, and both must be inside the same `Tabs` to
+    // know which day is selected. `defaultValue` is the day shown first, e.g.
+    // "Saturday 12 September 2026"; it is only read when there are days.
+    <Tabs
+      defaultValue={hasDays ? plan.dayPlans[0].date : undefined}
+      className="h-full gap-0 overflow-hidden bg-background"
+    >
+      {/* The provider shares the toolbar's empty slot (see ToolbarSlot.tsx)
+          with the day board below, which draws its clash controls into it. */}
+      <ToolbarSlotProvider slot={toolbarSlot}>
+        <PlanToolbar
+          plan={plan}
+          onSlotRef={setToolbarSlot}
+          onOpenSettings={() => setSettingsOpen(true)}
+          onSave={savePlan}
+          saving={saving}
+          saveLabel={savedPlanId ? 'Save' : 'Save plan'}
+          onExport={exportPlan}
+          exporting={exporting}
+        />
 
-      {/* Day tabs. No overflow-x-hidden here: CSS promotes the other axis from
-          visible to auto, which would silently make this the vertical scroller
-          and strand every sticky element inside the board. */}
-      <main className="flex-1 min-h-0 mx-auto w-full px-6 pt-3 pb-4 flex flex-col">
-        {plan.dayPlans.length === 0 ? (
-          <div className="text-center text-muted-foreground py-24">No day plans found in this file.</div>
-        ) : (
-          <Tabs defaultValue={plan.dayPlans[0].date} className="flex-1 min-h-0">
-            <TabsList className="mb-3 shrink-0">
-              {plan.dayPlans.map((day) => (
-                <TabsTrigger key={day.date} value={day.date} className="relative">
-                  {day.date}
-                  {(day.clashes?.length ?? 0) > 0 && (
-                    <ClashTag solid className="ml-1.5 text-xs">
-                      {day.clashes.length} clash{day.clashes.length !== 1 ? 'es' : ''}
-                    </ClashTag>
-                  )}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-
-            {plan.dayPlans.map((day, i) => (
-              <TabsContent key={day.date} value={day.date} className="min-w-0 min-h-0 flex flex-col">
+        {/* The board area. No overflow-x-hidden here: CSS promotes the other
+            axis from visible to auto, which would silently make this the
+            vertical scroller and strand every sticky element inside the
+            board. */}
+        <main className="flex min-h-0 w-full flex-1 flex-col px-4 pt-2 pb-3">
+          {!hasDays ? (
+            <div className="py-24 text-center text-muted-foreground">No day plans found in this file.</div>
+          ) : (
+            plan.dayPlans.map((day, i) => (
+              // Only the selected day's panel is mounted at a time (Base UI
+              // removes hidden panels from the page), so only one day board
+              // fills the toolbar slot at once.
+              <TabsContent key={day.date} value={day.date} className="flex min-h-0 min-w-0 flex-col">
                 <DayPlanView
                   day={day}
                   timing={plan.timing}
                   onDayChange={(updated) => updateDay(i, updated)}
                 />
               </TabsContent>
-            ))}
-          </Tabs>
-        )}
-      </main>
+            ))
+          )}
+        </main>
+      </ToolbarSlotProvider>
 
       <SettingsDrawer
         open={settingsOpen}
@@ -226,6 +209,158 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
         timing={plan.timing}
         onChange={updateTiming}
       />
-    </div>
+    </Tabs>
+  )
+}
+
+/**
+ * Props for `PlanToolbar`. Everything it shows or does comes from `PlanPage`;
+ * the toolbar holds no state of its own.
+ */
+interface PlanToolbarProps {
+  /** The open show, for its name, its Agility Plaza ID and its days. */
+  plan: ShowPlan
+  /** Receives the toolbar's empty slot element so the page can share it (see ToolbarSlot.tsx). */
+  onSlotRef: (el: HTMLElement | null) => void
+  /** Opens the show settings drawer (class timings, walk times and so on). */
+  onOpenSettings: () => void
+  /** Saves the plan to the organiser's account. */
+  onSave: () => void
+  /** True while a save is in flight; the button then reads "Saving…" and is disabled. */
+  saving: boolean
+  /** "Save plan" before the first save, "Save" once the plan has been saved. */
+  saveLabel: string
+  /** Downloads the plan as the Agility Plaza XLSX. */
+  onExport: () => void
+  /** True while an export is in flight. */
+  exporting: boolean
+}
+
+/**
+ * The plan board's toolbar, which replaces the app's navigation bar on this
+ * page: two compact rows, so the board below gets as much of the window's
+ * height as possible.
+ *
+ * Row 1, about the plan as a whole:
+ * - Left: the app's mark and name (a link back to the home page), the Beta
+ *   badge, then the show's name and its Agility Plaza ID. The name truncates
+ *   with "…" on a narrow window and shows in full in a tooltip.
+ * - Right: Show settings, Save, Export (Export last because it is where the
+ *   work ends), then Menu (`AppMenu`, the site navigation and account).
+ *   Below 1280px (`xl:`) "Show settings" and below 1024px (`lg:`) the Save
+ *   label collapse to their icons; each keeps an `aria-label` so a screen
+ *   reader still hears the full name.
+ *
+ * Row 2, the working controls for the board:
+ * - One tab per show day, each with its own clash count.
+ * - The slot that the selected day fills with its clash count, "Next clash",
+ *   "Auto-order" and day figures (drawn by `DayPlanView`).
+ */
+function PlanToolbar({
+  plan,
+  onSlotRef,
+  onOpenSettings,
+  onSave,
+  saving,
+  saveLabel,
+  onExport,
+  exporting,
+}: PlanToolbarProps) {
+  const { plan: accountPlan } = useAuth()
+  // `import.meta.env.BASE_URL` is the address the app is served under ("/app/"),
+  // so this resolves to "/app/favicon.svg", the same mark as the browser tab.
+  const markSrc = `${import.meta.env.BASE_URL}favicon.svg`
+
+  return (
+    <header className="z-30 flex shrink-0 flex-col border-b bg-background">
+      {/* Row 1: what this is (app, show) on the left; what you do with the
+          whole plan (settings, save, export, menu) on the right. */}
+      <div className="flex items-center gap-3 px-4 pt-2">
+        <a
+          href="/"
+          className="flex shrink-0 items-center gap-2 rounded-sm text-sm font-semibold tracking-tight transition-colors hover:text-foreground/80"
+        >
+          <img src={markSrc} alt="" className="size-6" />
+          {/* The wordmark gives way to the mark alone below 1024px (`lg:`);
+              the link keeps its name for screen readers either way. */}
+          <span className="sr-only lg:not-sr-only">Agility Ring Planner</span>
+        </a>
+        {accountPlan === 'beta' && (
+          <Badge variant="secondary" className="shrink-0 uppercase tracking-wide">Beta</Badge>
+        )}
+
+        <Separator orientation="vertical" className="h-5" />
+
+        {/* `min-w-0` lets the name shrink and truncate with "…" instead of
+            pushing the buttons off the row; the tooltip then shows it whole. */}
+        <div className="flex min-w-0 items-baseline gap-3">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <h1 className="truncate text-base font-semibold tracking-tight" tabIndex={-1}>
+                  {plan.showName}
+                </h1>
+              }
+            />
+            <TooltipContent side="bottom">{plan.showName}</TooltipContent>
+          </Tooltip>
+          {plan.identifier && (
+            <span className="hidden whitespace-nowrap text-xs text-muted-foreground md:inline">
+              Agility Plaza Show ID: {plan.identifier}
+            </span>
+          )}
+        </div>
+
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Button variant="ghost" onClick={onOpenSettings} aria-label="Show settings">
+            <Settings aria-hidden="true" />
+            <span className="hidden xl:inline">Show settings</span>
+          </Button>
+          <Button variant="ghost" onClick={onSave} disabled={saving} aria-label={saving ? 'Saving…' : saveLabel}>
+            <Save aria-hidden="true" />
+            <span className="hidden lg:inline">{saving ? 'Saving…' : saveLabel}</span>
+          </Button>
+          {/* `min-w` stops the button changing width when its label swaps to
+              "Exporting…", which would shift the Menu button under the pointer. */}
+          <Button variant="outline" onClick={onExport} disabled={exporting} className="ml-1 min-w-[7.5rem]">
+            <Download aria-hidden="true" />
+            {exporting ? 'Exporting…' : 'Export'}
+          </Button>
+          <Separator orientation="vertical" className="mx-1 h-6" />
+          <AppMenu />
+        </div>
+      </div>
+
+      {/* Row 2: the working controls for the board: which day, and that
+          day's clashes and Auto-order. Wraps on a narrow window. */}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2">
+      {plan.dayPlans.length > 0 && (
+        <TabsList className="shrink-0">
+          {plan.dayPlans.map((day) => (
+            <TabsTrigger key={day.date} value={day.date} className="px-2.5" title={day.date}>
+              {/* "Sat 23 Aug" on screen, the full date for screen readers and
+                  in the hover title. */}
+              <span aria-hidden="true">{shortDayLabel(day.date)}</span>
+              <span className="sr-only">{day.date}</span>
+              {(day.clashes?.length ?? 0) > 0 && (
+                // The tab shows the number and the warning triangle; the word
+                // is kept for screen readers only, so a three-day show's tabs
+                // still fit on one row. The triangle is the non-colour cue.
+                <ClashTag solid className="text-xs">
+                  {day.clashes.length}
+                  <span className="sr-only"> {day.clashes.length === 1 ? 'clash' : 'clashes'}</span>
+                </ClashTag>
+              )}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      )}
+
+      {/* The selected day's controls are drawn in here (see ToolbarSlot.tsx).
+          `ref={onSlotRef}` hands this element to the page once it exists.
+          `empty:hidden` removes it, and the gap around it, if no day fills it. */}
+      <div ref={onSlotRef} className="flex flex-1 flex-wrap items-center gap-2 empty:hidden" />
+      </div>
+    </header>
   )
 }

@@ -18,6 +18,9 @@ import NavBar from './NavBar'
  *   would add a second scrollbar and let the page slide away from under the
  *   board. So on `/plan` the middle area does not scroll, and the footer is
  *   dropped, because every pixel of height there is a pixel of the working day.
+ *   For the same reason the navigation bar is dropped too: the plan page draws
+ *   one toolbar of its own that carries the navigation in a menu (see
+ *   `PlanToolbar` in PlanPage.tsx and `AppMenu`).
  *
  * `children` is the routed page, e.g. `<App />`. `useLocation().pathname` is the
  * current address with the "/app" prefix already removed by the router, so the
@@ -29,7 +32,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden">
-      <NavBar />
+      {!isBoard && <NavBar />}
       {/* `min-h-0` lets this flexible area shrink below its content's height.
           Without it a flex child refuses to get smaller than what is inside it,
           which is what pushed the old layout past the bottom of the window. */}
