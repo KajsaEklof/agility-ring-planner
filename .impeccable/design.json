@@ -1,0 +1,503 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-11-23T17:34:33+00:00",
+  "title": "Design System: Agility Ring Planner",
+  "extensions": {
+    "colorMeta": {
+      "paper": {
+        "role": "neutral",
+        "displayName": "Sheet White",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.004 90)",
+          "oklch(26% 0.004 90)",
+          "oklch(38% 0.004 90)",
+          "oklch(49% 0.004 90)",
+          "oklch(61% 0.004 90)",
+          "oklch(72% 0.004 90)",
+          "oklch(84% 0.004 90)",
+          "oklch(95% 0.004 90)"
+        ]
+      },
+      "panel": {
+        "role": "neutral",
+        "displayName": "Panel",
+        "canonical": "#ffffff",
+        "tonalRamp": [
+          "oklch(15% 0.004 90)",
+          "oklch(26% 0.004 90)",
+          "oklch(38% 0.004 90)",
+          "oklch(49% 0.004 90)",
+          "oklch(61% 0.004 90)",
+          "oklch(72% 0.004 90)",
+          "oklch(84% 0.004 90)",
+          "oklch(95% 0.004 90)"
+        ]
+      },
+      "rule": {
+        "role": "neutral",
+        "displayName": "Grid Rule Blue",
+        "canonical": "#cbd9ee",
+        "tonalRamp": [
+          "oklch(15% 0.033 258)",
+          "oklch(26% 0.033 258)",
+          "oklch(38% 0.033 258)",
+          "oklch(49% 0.033 258)",
+          "oklch(61% 0.033 258)",
+          "oklch(72% 0.033 258)",
+          "oklch(84% 0.033 258)",
+          "oklch(95% 0.018 258)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "canonical": "#14161a",
+        "tonalRamp": [
+          "oklch(15% 0.009 264)",
+          "oklch(26% 0.009 264)",
+          "oklch(38% 0.009 264)",
+          "oklch(49% 0.009 264)",
+          "oklch(61% 0.009 264)",
+          "oklch(72% 0.009 264)",
+          "oklch(84% 0.009 264)",
+          "oklch(95% 0.009 264)"
+        ]
+      },
+      "ink-soft": {
+        "role": "neutral",
+        "displayName": "Soft Ink",
+        "canonical": "#3a3f49",
+        "tonalRamp": [
+          "oklch(15% 0.018 264)",
+          "oklch(26% 0.018 264)",
+          "oklch(38% 0.018 264)",
+          "oklch(49% 0.018 264)",
+          "oklch(61% 0.018 264)",
+          "oklch(72% 0.018 264)",
+          "oklch(84% 0.018 264)",
+          "oklch(95% 0.018 264)"
+        ]
+      },
+      "pen": {
+        "role": "secondary",
+        "displayName": "Judge's Red Biro",
+        "canonical": "#b3261e",
+        "tonalRamp": [
+          "oklch(15% 0.056 29)",
+          "oklch(26% 0.098 29)",
+          "oklch(38% 0.140 29)",
+          "oklch(49% 0.178 29)",
+          "oklch(61% 0.145 29)",
+          "oklch(72% 0.103 29)",
+          "oklch(84% 0.061 29)",
+          "oklch(95% 0.018 29)"
+        ]
+      },
+      "zone": {
+        "role": "primary",
+        "displayName": "Contact-Zone Yellow",
+        "canonical": "#f2c400",
+        "tonalRamp": [
+          "oklch(15% 0.056 92)",
+          "oklch(26% 0.098 92)",
+          "oklch(38% 0.140 92)",
+          "oklch(49% 0.171 92)",
+          "oklch(61% 0.145 92)",
+          "oklch(72% 0.103 92)",
+          "oklch(84% 0.061 92)",
+          "oklch(95% 0.018 92)"
+        ]
+      },
+      "on-zone": {
+        "role": "primary",
+        "displayName": "On Zone Ink",
+        "canonical": "#14161a",
+        "tonalRamp": [
+          "oklch(15% 0.009 264)",
+          "oklch(26% 0.009 264)",
+          "oklch(38% 0.009 264)",
+          "oklch(49% 0.009 264)",
+          "oklch(61% 0.009 264)",
+          "oklch(72% 0.009 264)",
+          "oklch(84% 0.009 264)",
+          "oklch(95% 0.009 264)"
+        ]
+      },
+      "ok": {
+        "role": "tertiary",
+        "displayName": "Course Green",
+        "canonical": "#1f6b3a",
+        "tonalRamp": [
+          "oklch(15% 0.056 151)",
+          "oklch(26% 0.098 151)",
+          "oklch(38% 0.108 151)",
+          "oklch(49% 0.108 151)",
+          "oklch(61% 0.108 151)",
+          "oklch(72% 0.103 151)",
+          "oklch(84% 0.061 151)",
+          "oklch(95% 0.018 151)"
+        ]
+      },
+      "focus": {
+        "role": "tertiary",
+        "displayName": "Focus Blue",
+        "canonical": "#1d4fb8",
+        "tonalRamp": [
+          "oklch(15% 0.056 263)",
+          "oklch(26% 0.098 263)",
+          "oklch(38% 0.140 263)",
+          "oklch(49% 0.175 263)",
+          "oklch(61% 0.145 263)",
+          "oklch(72% 0.103 263)",
+          "oklch(84% 0.061 263)",
+          "oklch(95% 0.018 263)"
+        ]
+      },
+      "night-paper": {
+        "role": "neutral",
+        "displayName": "Night Sheet White",
+        "canonical": "#10151d",
+        "tonalRamp": [
+          "oklch(15% 0.018 260)",
+          "oklch(26% 0.018 260)",
+          "oklch(38% 0.018 260)",
+          "oklch(49% 0.018 260)",
+          "oklch(61% 0.018 260)",
+          "oklch(72% 0.018 260)",
+          "oklch(84% 0.018 260)",
+          "oklch(95% 0.018 260)"
+        ]
+      },
+      "night-panel": {
+        "role": "neutral",
+        "displayName": "Night Panel",
+        "canonical": "#151c27",
+        "tonalRamp": [
+          "oklch(15% 0.024 259)",
+          "oklch(26% 0.024 259)",
+          "oklch(38% 0.024 259)",
+          "oklch(49% 0.024 259)",
+          "oklch(61% 0.024 259)",
+          "oklch(72% 0.024 259)",
+          "oklch(84% 0.024 259)",
+          "oklch(95% 0.018 259)"
+        ]
+      },
+      "night-rule": {
+        "role": "neutral",
+        "displayName": "Night Grid Rule Blue",
+        "canonical": "#233148",
+        "tonalRamp": [
+          "oklch(15% 0.046 260)",
+          "oklch(26% 0.046 260)",
+          "oklch(38% 0.046 260)",
+          "oklch(49% 0.046 260)",
+          "oklch(61% 0.046 260)",
+          "oklch(72% 0.046 260)",
+          "oklch(84% 0.046 260)",
+          "oklch(95% 0.018 260)"
+        ]
+      },
+      "night-ink": {
+        "role": "neutral",
+        "displayName": "Night Ink",
+        "canonical": "#eef1f6",
+        "tonalRamp": [
+          "oklch(15% 0.007 261)",
+          "oklch(26% 0.007 261)",
+          "oklch(38% 0.007 261)",
+          "oklch(49% 0.007 261)",
+          "oklch(61% 0.007 261)",
+          "oklch(72% 0.007 261)",
+          "oklch(84% 0.007 261)",
+          "oklch(95% 0.007 261)"
+        ]
+      },
+      "night-ink-soft": {
+        "role": "neutral",
+        "displayName": "Night Soft Ink",
+        "canonical": "#c3cad6",
+        "tonalRamp": [
+          "oklch(15% 0.018 261)",
+          "oklch(26% 0.018 261)",
+          "oklch(38% 0.018 261)",
+          "oklch(49% 0.018 261)",
+          "oklch(61% 0.018 261)",
+          "oklch(72% 0.018 261)",
+          "oklch(84% 0.018 261)",
+          "oklch(95% 0.018 261)"
+        ]
+      },
+      "night-pen": {
+        "role": "secondary",
+        "displayName": "Night Judge's Red Biro",
+        "canonical": "#ff8f87",
+        "tonalRamp": [
+          "oklch(15% 0.056 25)",
+          "oklch(26% 0.098 25)",
+          "oklch(38% 0.137 25)",
+          "oklch(49% 0.137 25)",
+          "oklch(61% 0.137 25)",
+          "oklch(72% 0.103 25)",
+          "oklch(84% 0.061 25)",
+          "oklch(95% 0.018 25)"
+        ]
+      },
+      "night-zone": {
+        "role": "primary",
+        "displayName": "Night Contact-Zone Yellow",
+        "canonical": "#f2c400",
+        "tonalRamp": [
+          "oklch(15% 0.056 92)",
+          "oklch(26% 0.098 92)",
+          "oklch(38% 0.140 92)",
+          "oklch(49% 0.171 92)",
+          "oklch(61% 0.145 92)",
+          "oklch(72% 0.103 92)",
+          "oklch(84% 0.061 92)",
+          "oklch(95% 0.018 92)"
+        ]
+      },
+      "night-on-zone": {
+        "role": "primary",
+        "displayName": "Night On Zone Ink",
+        "canonical": "#10151d",
+        "tonalRamp": [
+          "oklch(15% 0.018 260)",
+          "oklch(26% 0.018 260)",
+          "oklch(38% 0.018 260)",
+          "oklch(49% 0.018 260)",
+          "oklch(61% 0.018 260)",
+          "oklch(72% 0.018 260)",
+          "oklch(84% 0.018 260)",
+          "oklch(95% 0.018 260)"
+        ]
+      },
+      "night-ok": {
+        "role": "tertiary",
+        "displayName": "Night Course Green",
+        "canonical": "#7fd49a",
+        "tonalRamp": [
+          "oklch(15% 0.056 153)",
+          "oklch(26% 0.098 153)",
+          "oklch(38% 0.117 153)",
+          "oklch(49% 0.117 153)",
+          "oklch(61% 0.117 153)",
+          "oklch(72% 0.103 153)",
+          "oklch(84% 0.061 153)",
+          "oklch(95% 0.018 153)"
+        ]
+      },
+      "night-focus": {
+        "role": "tertiary",
+        "displayName": "Night Focus Blue",
+        "canonical": "#8fb4ff",
+        "tonalRamp": [
+          "oklch(15% 0.056 264)",
+          "oklch(26% 0.098 264)",
+          "oklch(38% 0.115 264)",
+          "oklch(49% 0.115 264)",
+          "oklch(61% 0.115 264)",
+          "oklch(72% 0.103 264)",
+          "oklch(84% 0.061 264)",
+          "oklch(95% 0.018 264)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "display": {
+        "displayName": "Display",
+        "purpose": "The one page headline inside obstacle 1."
+      },
+      "headline": {
+        "displayName": "Headline",
+        "purpose": "Each numbered obstacle's heading."
+      },
+      "title": {
+        "displayName": "Title",
+        "purpose": "File-card names."
+      },
+      "obstacle-number": {
+        "displayName": "Obstacle Number",
+        "purpose": "The digit inside a drawn obstacle circle."
+      },
+      "action": {
+        "displayName": "Action",
+        "purpose": "The contact-zone button label only."
+      },
+      "body": {
+        "displayName": "Body",
+        "purpose": "All reading text; about 36rem per paragraph."
+      },
+      "lead": {
+        "displayName": "Lead",
+        "purpose": "The paragraph under the display headline."
+      },
+      "label": {
+        "displayName": "Label",
+        "purpose": "Secondary buttons, toggle, nav links, FAQ questions."
+      },
+      "time": {
+        "displayName": "Time",
+        "purpose": "Class start and end times only, tabular numerals."
+      },
+      "pen-note": {
+        "displayName": "Pen Note",
+        "purpose": "The judge's red-pen notes and the founder signature only."
+      }
+    },
+    "shadows": [
+      {
+        "name": "action-lift",
+        "value": "0 8px 18px -8px rgb(0 0 0 / 0.45)",
+        "purpose": "Hover on the contact-zone action only, with translateY(-2px)."
+      }
+    ],
+    "motion": [
+      {
+        "name": "ease-out-expo",
+        "value": "cubic-bezier(0.16, 1, 0.3, 1)",
+        "purpose": "Action lift and short state changes."
+      },
+      {
+        "name": "action-lift",
+        "value": "160ms",
+        "purpose": "Action hover lift. Reduced motion: instant."
+      },
+      {
+        "name": "state",
+        "value": "140ms to 200ms ease-out",
+        "purpose": "Button inversion, card fill, FAQ chevron turn."
+      },
+      {
+        "name": "focus-ring",
+        "value": "outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 4px",
+        "purpose": "The one focus ring for every interactive element."
+      }
+    ],
+    "breakpoints": [
+      {
+        "name": "phone",
+        "value": "640px"
+      },
+      {
+        "name": "title-block-split",
+        "value": "880px"
+      }
+    ],
+    "scope": "Defined by landing/index.html. frontend/ has not adopted this world and keeps its own shadcn-based look.",
+    "themes": {
+      "default": "paper",
+      "night": "night-* tokens apply under @media (prefers-color-scheme: dark) :root:not([data-theme=\"light\"]) and :root[data-theme=\"dark\"]; saved choice in localStorage key themeMode."
+    }
+  },
+  "components": [
+    {
+      "name": "Contact-Zone Action",
+      "kind": "button",
+      "refersTo": "button-action",
+      "description": "The single primary action: upload your ring plan.",
+      "html": "<a class=\"ds-action\" href=\"#\">Start: upload your ring plan <svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"3\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M5 12h14M13 6l6 6-6 6\"/></svg></a>",
+      "css": ".ds-action { display: inline-flex; align-items: center; gap: 0.6rem; min-height: 3.25rem; padding: 0.9rem 1.4rem; background: var(--zone, #f2c400); color: var(--on-zone, #14161a); border: 3px solid var(--ink, #14161a); border-radius: 8px; font: 900 1.15rem/1 'Overpass', sans-serif; letter-spacing: 0.01em; text-decoration: none; transition: transform 160ms cubic-bezier(0.16, 1, 0.3, 1), box-shadow 160ms cubic-bezier(0.16, 1, 0.3, 1); } .ds-action:hover { transform: translateY(-2px); box-shadow: 0 8px 18px -8px rgb(0 0 0 / 0.45); } .ds-action:focus-visible { outline: 3px solid var(--focus, #1d4fb8); outline-offset: 3px; } @media (prefers-reduced-motion: reduce) { .ds-action { transition: none; } }"
+    },
+    {
+      "name": "Night Print Switch",
+      "kind": "button",
+      "refersTo": "theme-toggle",
+      "description": "A sun, a pill track with a sliding thumb, and a moon; role=\"switch\" with aria-checked. The current mode's icon is at full strength.",
+      "html": "<button class=\"ds-toggle\" aria-pressed=\"false\"><svg viewBox=\"0 0 24 24\" width=\"18\" height=\"18\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.4\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z\"/></svg> Night print</button>",
+      "css": ".ds-toggle { display: inline-flex; align-items: center; gap: 0.45rem; min-height: 2.5rem; padding: 0.35rem 0.8rem; font: 700 1rem/1 'Atkinson Hyperlegible', sans-serif; color: var(--ink, #14161a); background: var(--panel, #ffffff); border: 2px solid var(--ink, #14161a); border-radius: 6px; cursor: pointer; } .ds-toggle[aria-pressed='true'], .ds-toggle:active { background: var(--ink, #14161a); color: var(--paper, #ffffff); } .ds-toggle:focus-visible { outline: 3px solid var(--focus, #1d4fb8); outline-offset: 3px; }"
+    },
+    {
+      "name": "Title Strip",
+      "kind": "nav",
+      "refersTo": "title-strip",
+      "description": "Sheet header: jump-wing wordmark, plain links, boxed app link.",
+      "html": "<header class=\"ds-strip\"><a class=\"ds-mark\" href=\"#\"><svg viewBox=\"0 0 40 28\" width=\"32\" height=\"22\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"2.6\" aria-hidden=\"true\"><path d=\"M4 26V4M36 26V4M4 12h32M2 26h6M32 26h6\"/></svg>Agility Ring Planner</a><nav><a href=\"#\">How it works</a><a href=\"#\">FAQ</a><a class=\"ds-boxed\" href=\"#\">Open the app</a></nav></header>",
+      "css": ".ds-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0.75rem 1.5rem; background: var(--panel, #ffffff); border: 3px solid var(--ink, #14161a); padding: 0.85rem 1.5rem; color: var(--ink, #14161a); } .ds-mark { display: inline-flex; align-items: center; gap: 0.6rem; color: inherit; text-decoration: none; font: 900 1.25rem/1 'Overpass', sans-serif; } .ds-strip nav { display: flex; flex-wrap: wrap; gap: 0.25rem 1.25rem; align-items: center; } .ds-strip nav a { color: inherit; font: 700 1rem/1.2 'Atkinson Hyperlegible', sans-serif; text-decoration: none; padding: 0.35rem 0; } .ds-strip nav a:hover { text-decoration: underline; text-decoration-color: var(--pen, #b3261e); text-decoration-thickness: 2px; } .ds-strip nav a.ds-boxed { border: 2px solid var(--ink, #14161a); border-radius: 6px; padding: 0.35rem 0.8rem; } .ds-strip a:focus-visible { outline: 3px solid var(--focus, #1d4fb8); outline-offset: 3px; border-radius: 4px; }"
+    },
+    {
+      "name": "Obstacle",
+      "kind": "custom",
+      "refersTo": "obstacle-number",
+      "description": "A numbered section: drawn circle beside its heading and body on a solid panel.",
+      "html": "<div class=\"ds-obstacle\"><span class=\"ds-num\" aria-hidden=\"true\">2</span><div><h2>Move a class, watch the day change</h2><p>Every start time after it shifts.</p></div></div>",
+      "css": ".ds-obstacle { display: grid; grid-template-columns: auto 1fr; gap: 1.1rem; align-items: start; background: var(--panel, #ffffff); padding: 1.5rem; color: var(--ink, #14161a); } .ds-num { width: 3.4rem; height: 3.4rem; border-radius: 50%; border: 3px solid var(--ink, #14161a); background: var(--panel, #ffffff); display: grid; place-items: center; font: 900 1.6rem/1 'Overpass', sans-serif; } .ds-obstacle h2 { margin: 0 0 0.6rem; font: 800 2rem/1.05 'Overpass', sans-serif; letter-spacing: -0.02em; } .ds-obstacle p { margin: 0; font: 400 1.125rem/1.6 'Atkinson Hyperlegible', sans-serif; }"
+    },
+    {
+      "name": "Ground",
+      "kind": "card",
+      "refersTo": "ground",
+      "description": "A square-edged panel ground under each obstacle, with no outline; grounds zigzag left and right down the sheet.",
+      "html": "<div class=\"ds-ground\"><p>Obstacle 2: move a class, watch the day change.</p></div>",
+      "css": ".ds-ground { background: var(--panel, #ffffff); padding: 1.5rem; color: var(--ink, #14161a); font: 400 1.125rem/1.6 'Atkinson Hyperlegible', sans-serif; } .ds-ground p { margin: 0; }"
+    },
+    {
+      "name": "File Card",
+      "kind": "card",
+      "refersTo": "file-card",
+      "description": "A boxed file with a short list; two joined by a drawn arrow show the round trip.",
+      "html": "<div class=\"ds-file\"><strong>The same file, reordered</strong><ul><li>Overview tab left exactly as it was</li><li>Every class ID kept</li></ul></div>",
+      "css": ".ds-file { border: 3px solid var(--ink, #14161a); border-radius: 10px; background: var(--panel, #ffffff); padding: 0.9rem 1rem; color: var(--ink, #14161a); font: 400 1rem/1.5 'Atkinson Hyperlegible', sans-serif; max-width: 20rem; } .ds-file strong { display: block; font: 800 1.1rem/1.2 'Overpass', sans-serif; } .ds-file ul { margin: 0.5rem 0 0; padding-left: 1.1rem; }"
+    }
+  ],
+  "narrative": {
+    "northStar": "The Judge's Course Plan",
+    "overview": "Every surface is a printed agility course plan laid on the organiser's desk: a white sheet of squared paper with pale blue rules, a thick black border and a title strip across the top, black line-work for everything structural, and a judge's red biro for anything that needs attention. Content is a course to walk. Sections are numbered obstacles in drawn circles, each on its own square-edged ground, zigzagging left and right down the sheet; a curved dashed course path swings across the grid from obstacle to obstacle, and the walk ends at FINISH. The night version is the same plan as a dark print with light lines; nothing about the structure changes, only the ink and the sheet swap.\n\nThe world is defined by the shipped landing page (`landing/index.html`). The React app in `frontend/` still uses its own shadcn-based look and has not adopted this world; none of its tokens belong here. When the app adopts the world, it takes these tokens and rules rather than inventing parallel ones.\n\nDensity is generous and legible over clever. The readers are often older volunteers at a laptop, so type is large (18px body), contrast is high in both themes, every control carries its words, and meaning never rides on colour alone (WCAG 2.2 AA is the floor, as PRODUCT.md binds). The grid paper is atmosphere; reading text always sits on a solid panel, never on the rules.",
+    "keyCharacteristics": [
+      "Squared paper ground (32px grid of 1px pale blue rules) inside a single 3px black-bordered sheet.",
+      "Black line-work at two weights: 3px for structure (sheet, obstacle circles, file cards, title block), 2px for controls.",
+      "Numbered obstacle circles and a dashed course path carry the reading order.",
+      "One red pen for clashes and the judge's handwritten notes; always paired with words and an icon.",
+      "One contact-zone yellow, reserved for the single primary action.",
+      "Paper and night print themes from one token block; the OS setting is followed until the visitor presses the toggle."
+    ],
+    "rules": [
+      {
+        "name": "The One Zone Rule",
+        "body": "Contact-zone yellow marks the single way in. Only the primary action (and the skip link and selection, which are browser affordances) wears it. Secondary buttons are ink outlines on the panel.",
+        "section": "colors"
+      },
+      {
+        "name": "The Red Pen Rule",
+        "body": "Red belongs to the judge: clashes, handwritten notes, and the one hand-drawn underline under the page's promise (\"fix it before show day\") only. Wherever a clash is shown (in the app, or in the planned video), it is red pen plus the word \"Clash\" plus the warning-triangle icon; colour alone never carries a clash.",
+        "section": "colors"
+      },
+      {
+        "name": "The Solid Ground Rule",
+        "body": "Reading text never sits on the grid rules. Every block of text has a `panel` ground; the grid shows only in gutters, where the course path runs.",
+        "section": "colors"
+      },
+      {
+        "name": "The Handwriting Is The Judge Rule",
+        "body": "Caveat appears only as the judge's red pen (clash notes, the honest-limits note, the founder's signature). It never sets a heading, a button or a paragraph of explanation; any explanation under a handwritten note is set in Atkinson at body size.",
+        "section": "typography"
+      },
+      {
+        "name": "The Flat Print Rule",
+        "body": "Surfaces are flat at rest. The only shadow is the action's hover lift, a response to the pointer.",
+        "section": "elevation"
+      }
+    ],
+    "dos": [
+      "Do keep the squared paper (32px grid, 1px `rule` lines) as the ground, with every block of reading text on a solid `panel`.",
+      "Do draw structure in ink at 3px and controls at 2px.",
+      "Do number sections as obstacle circles and join them with the dashed course path, ending at FINISH.",
+      "Do reserve contact-zone yellow for the one primary action.",
+      "Do mark every clash shown (in the app or the video) with red pen, the word \"Clash\" and the warning-triangle icon.",
+      "Do keep text at 4.5:1 or better and borders, clash markers and focus rings at 3:1 or better in both themes; targets at least 24 by 24px (controls here are 40px and up).",
+      "Do define every colour in the one token block, with the night print as the same names under the dark-theme selectors."
+    ],
+    "donts": [
+      "Don't show a clash, warning or ring by colour alone.",
+      "Don't use yellow on a secondary button, a highlight or decoration.",
+      "Don't use red for anything but clashes and the judge's notes.",
+      "Don't set headings, buttons or explanations in Caveat.",
+      "Don't put reading text directly on the grid rules.",
+      "Don't add shadows to surfaces at rest; depth is line weight and ground.",
+      "Don't add motion beyond the pen loop's one draw and short state transitions, and never animate under reduced motion.",
+      "Don't use a mid-grey for secondary text; soft ink stays at 10:1."
+    ]
+  }
+}

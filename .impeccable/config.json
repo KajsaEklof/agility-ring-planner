@@ -1,0 +1,20 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "design-system-font",
+        "value": "hyperlegible\",system-ui,sans-serif",
+        "createdAt": "2026-11-23T17:34:05.595Z",
+        "reason": "agent triage: DESIGN.md declares Atkinson Hyperlegible as the body font; the quoted family name is mis-tokenised"
+      },
+      {
+        "rule": "design-system-font",
+        "value": "hyperlegible\",sans-serif",
+        "createdAt": "2026-11-23T17:34:05.611Z",
+        "reason": "agent triage: DESIGN.md declares Atkinson Hyperlegible as the body font; the quoted family name is mis-tokenised"
+      }
+    ]
+  }
+}

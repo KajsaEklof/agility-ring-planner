@@ -14,6 +14,9 @@ export default defineConfig({
   server: {
     proxy: {
       '/api': 'http://localhost:8080',
+      // The sample ring plan behind the landing page's "Try with sample data"
+      // button is a landing-page file served by the Go server.
+      '/downloads': 'http://localhost:8080',
     },
   },
 })
