@@ -3,7 +3,9 @@ import { useNavigate, useSearchParams } from 'react-router-dom'
 import type { EmailOtpType } from '@supabase/supabase-js'
 import { toast } from 'sonner'
 import { supabase } from '@/lib/supabase'
-import { safeNextPath } from '@/lib/authRedirect'
+import { emailLinkType, safeNextPath } from '@/lib/authRedirect'
+import { useAuth } from '@/lib/AuthContext'
+import { readPasswordSetup } from '@/lib/passwordSetup'
 import { Button } from '@/components/ui/button'
 
 // The landing page for links in Supabase auth emails (confirm signup, email
@@ -31,7 +33,10 @@ import { Button } from '@/components/ui/button'
 // the upgraded session up on its own, so the useful thing to do here is send
 // them back rather than strand them in a second, empty copy of the editor.
 // Magic-link and recovery links are the exception: there the user's intent was
-// to sign in *here*, so those still navigate.
+// to sign in *here*, so those still navigate. A recovery ("reset your
+// password") link always goes on to the account page, where the user chooses
+// a new password. So does an invite link: invited accounts are created with
+// no password, so the account page asks them to set one.
 
 const VALID_OTP_TYPES: EmailOtpType[] = [
   'signup',
@@ -83,6 +88,9 @@ async function waitForSession(timeoutMs = 8000) {
 export default function AuthCallback() {
   const [searchParams] = useSearchParams()
   const navigate = useNavigate()
+  // Opens the log-in dialog; used to request a fresh reset link when one has
+  // expired.
+  const { showLogin, startPasswordSetup } = useAuth()
   const [error, setError] = useState<string | null>(null)
   const [confirmed, setConfirmed] = useState(false)
   // A token hash is single-use, so StrictMode's double effect would fail the
@@ -90,6 +98,12 @@ export default function AuthCallback() {
   const started = useRef(false)
 
   const next = safeNextPath(searchParams.get('next'))
+  // The link's type, e.g. 'recovery' for a reset-password link or 'invite'
+  // for an invitation, from either the query string or the fragment (see
+  // emailLinkType). Null for the PKCE ?code= shape, which carries none.
+  const linkType = emailLinkType(searchParams) as EmailOtpType | null
+  // A link that signs in someone who has to choose a password next.
+  const isPasswordLink = linkType === 'recovery' || linkType === 'invite'
 
   useEffect(() => {
     if (started.current) return
@@ -103,7 +117,7 @@ export default function AuthCallback() {
       }
 
       const tokenHash = searchParams.get('token_hash')
-      const type = searchParams.get('type') as EmailOtpType | null
+      const type = linkType
 
       if (tokenHash) {
         if (!type || !VALID_OTP_TYPES.includes(type)) {
@@ -128,6 +142,25 @@ export default function AuthCallback() {
       // in this tab. No-op if it was never shown.
       toast.dismiss('confirm-email')
 
+      // An invitation: the account exists but has no password yet.
+      if (type === 'invite') {
+        startPasswordSetup('invite')
+        toast.success('Welcome! Set a password for your account.')
+        navigate('/account-settings', { replace: true })
+        return
+      }
+
+      // A reset-password link. `type` says so when the link carries one;
+      // otherwise Supabase fired a PASSWORD_RECOVERY event while signing in,
+      // which AuthProvider has written to sessionStorage. It is read from
+      // storage rather than from useAuth(), because this code runs after an
+      // await and would otherwise see the value from the first render.
+      if (type === 'recovery' || readPasswordSetup() === 'recovery') {
+        toast.success('You are signed in. Choose a new password.')
+        navigate('/account-settings', { replace: true })
+        return
+      }
+
       if (type && SIGN_IN_HERE_TYPES.includes(type)) {
         toast.success('Email confirmed — you are signed in.')
         navigate(next, { replace: true })
@@ -137,7 +170,9 @@ export default function AuthCallback() {
     }
 
     void run()
-  }, [navigate, next, searchParams])
+    // `started` makes this run once, so listing startPasswordSetup (a new
+    // function each render) here cannot make it run again.
+  }, [navigate, next, searchParams, linkType, startPasswordSetup])
 
   return (
     <div className="max-w-screen-sm mx-auto px-6 py-16 text-center">
@@ -148,9 +183,20 @@ export default function AuthCallback() {
           {/* Full page load rather than a client navigation: it leaves the spent
               token behind in the URL and lets AuthProvider start a fresh
               anonymous session, which it skipped while this link was landing. */}
-          <Button className="mt-6" onClick={() => window.location.assign(import.meta.env.BASE_URL)}>
-            Back to the ring planner
-          </Button>
+          <div className="mt-6 flex flex-wrap justify-center gap-2">
+            {/* Reset and invite links expire and work once. Either way the
+                way back in is a password reset link (an invited account
+                already exists), which needs no session to request. */}
+            {isPasswordLink && (
+              <Button onClick={() => showLogin('forgot')}>Send a password reset link</Button>
+            )}
+            <Button
+              variant={isPasswordLink ? 'outline' : 'default'}
+              onClick={() => window.location.assign(import.meta.env.BASE_URL)}
+            >
+              Back to the ring planner
+            </Button>
+          </div>
         </>
       ) : confirmed ? (
         <>

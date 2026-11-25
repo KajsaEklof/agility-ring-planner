@@ -1,7 +1,7 @@
 import { Link, useNavigate } from 'react-router-dom'
 import { Menu } from '@base-ui/react/menu'
 import { useQueryClient } from '@tanstack/react-query'
-import { FileUp, FolderOpen, LogIn, LogOut, Menu as MenuIcon, MessageCircleQuestionMark, UserPlus } from 'lucide-react'
+import { CircleUserRound, FileUp, FolderOpen, LogIn, LogOut, Menu as MenuIcon, MessageCircleQuestionMark, UserPlus } from 'lucide-react'
 import { useAuth } from '@/lib/AuthContext'
 import { buttonVariants } from '@/components/ui/button'
 import { toggleTheme, useNight } from '@/lib/theme'
@@ -32,7 +32,8 @@ const itemClass =
  * - Saved Plans (`/plans`) and Import New (`/`, the upload page).
  * - Help (`/help`).
  * - Log in and Create account for an anonymous visitor (someone using the app
- *   without an account yet), or Log out for a signed-in one.
+ *   without an account yet), or Account (`/account-settings`) and Log out for
+ *   a signed-in one.
  * - Dark mode, the same on/off switch the navigation bar shows (see
  *   ThemeSwitch.tsx). It is a checkbox row, so choosing it flips the theme and
  *   leaves the menu open, the way a switch should behave.
@@ -88,7 +89,7 @@ export default function AppMenu() {
 
             {isAnon ? (
               <>
-                <Menu.Item className={itemClass} onClick={showLogin}>
+                <Menu.Item className={itemClass} onClick={() => showLogin()}>
                   <LogIn aria-hidden="true" />
                   Log in
                 </Menu.Item>
@@ -100,17 +101,25 @@ export default function AppMenu() {
                 </Menu.Item>
               </>
             ) : (
-              <Menu.Item
-                className={itemClass}
-                onClick={() => {
-                  queryClient.removeQueries({ queryKey: ['plans'] })
-                  signOut()
-                  navigate('/')
-                }}
-              >
-                <LogOut aria-hidden="true" />
-                Log out
-              </Menu.Item>
+              <>
+                {/* The account page: email, plan, change password. Only for
+                    signed-in organisers. */}
+                <Menu.LinkItem closeOnClick className={itemClass} render={<Link to="/account-settings" />}>
+                  <CircleUserRound aria-hidden="true" />
+                  Account
+                </Menu.LinkItem>
+                <Menu.Item
+                  className={itemClass}
+                  onClick={() => {
+                    queryClient.removeQueries({ queryKey: ['plans'] })
+                    signOut()
+                    navigate('/')
+                  }}
+                >
+                  <LogOut aria-hidden="true" />
+                  Log out
+                </Menu.Item>
+              </>
             )}
 
             <Menu.Separator className="-mx-1 my-1 h-0.5 bg-rule" />
