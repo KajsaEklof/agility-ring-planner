@@ -7,6 +7,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/components/ui/field'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Info } from 'lucide-react'
+import { useAuth } from '@/lib/AuthContext'
 import type { ShowPlan } from '../types'
 
 interface Props {
@@ -21,6 +22,38 @@ interface Props {
 const SAMPLE_PLAN_URL = '/downloads/sample-ring-plan.xlsx'
 const SAMPLE_SHOW_NAME = 'Sample show'
 
+// Shown when the request never reached the server or no answer came back,
+// e.g. the laptop lost its Wi-Fi. fetch() reports that as a TypeError whose
+// message ("Failed to fetch", "Load failed") means nothing to an organiser.
+const OFFLINE_MESSAGE =
+  "Couldn't reach Agility Ring Planner. Check your internet connection, then press Generate plan again."
+
+// Shown when the server answered with something other than our JSON, e.g. an
+// HTML "502 Bad Gateway" page while the server restarts.
+const SERVER_MESSAGE =
+  'The planner had a problem reading your file just now. Please press Generate plan again in a minute.'
+
+/**
+ * Checks a chosen or dropped file before anything is uploaded, and returns a
+ * message saying what is wrong, or null if it looks like a ring plan.
+ *
+ * Only the name is checked: the browser's file picker filters by `accept`, but
+ * drag and drop does not, and macOS lets people switch the picker to "All
+ * files". The server still checks the contents (see importErrorMessage in
+ * main.go), so this is a quick early answer, not the only guard.
+ *
+ * `file.name` is e.g. "Ring plan 2026.xlsx" (null), "notes.md" or the older
+ * "Ring plan.xls" (each gets a message naming the file and the fix).
+ */
+function checkRingPlanFile(file: File): string | null {
+  const name = file.name.toLowerCase()
+  if (name.endsWith('.xlsx')) return null
+  if (name.endsWith('.xls')) {
+    return `“${file.name}” is in the older Excel format. Open it in Excel, save it as an Excel Workbook (.xlsx), then choose the new file.`
+  }
+  return `“${file.name}” isn't an Excel spreadsheet. Choose the ring plan you downloaded from Agility Plaza; its name ends in .xlsx.`
+}
+
 const DEFAULT_TIMING = {
   secsPerDogAgility: 90,
   secsPerDogOther: 60,
@@ -31,9 +64,19 @@ const DEFAULT_TIMING = {
 export default function UploadPage({ onPlanLoaded }: Props) {
   const navigate = useNavigate()
   const inputRef = useRef<HTMLInputElement>(null)
+  // The signed-in visitor, if any. `user.is_anonymous` is true for a visitor
+  // trying the app without an account; they get the note under "Generate
+  // plan" saying that saving and exporting will ask for a free account.
+  const { user } = useAuth()
 
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
+  // Two kinds of error, each shown where the organiser is looking when it
+  // happens. `fileError` is about the chosen file and sits under the drop
+  // zone, e.g. "“notes.md” isn't an Excel spreadsheet…". `error` comes back
+  // from Generate plan and sits just above that button, e.g. the server
+  // saying the spreadsheet has no Unassigned column.
+  const [fileError, setFileError] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   // True while the form holds the sample show from the landing page's
@@ -67,13 +110,24 @@ export default function UploadPage({ onPlanLoaded }: Props) {
       form.append('changeMins', String(timing.changeMins))
       form.append('lunchBreakMins', lunchBreak ? String(lunchBreakMins) : '0')
 
-      const res = await fetch('/api/import', { method: 'POST', body: form })
-      const json = await res.json()
-      if (!json.success) throw new Error(json.error ?? 'Import failed')
+      // fetch() only throws when no answer arrived at all (offline, DNS,
+      // connection dropped); any HTTP status, even 500, counts as an answer.
+      let res: Response
+      try {
+        res = await fetch('/api/import', { method: 'POST', body: form })
+      } catch {
+        throw new Error(OFFLINE_MESSAGE)
+      }
+      // .catch(() => null) turns a body that is not JSON into null instead of
+      // a "Unexpected token '<'" error.
+      const json = await res.json().catch(() => null)
+      if (!json) throw new Error(SERVER_MESSAGE)
+      // The server's message is already written for organisers (main.go).
+      if (!json.success) throw new Error(json.error ?? SERVER_MESSAGE)
       onPlanLoaded(json.plan)
       navigate('/plan')
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Something went wrong')
+      setError(e instanceof Error ? e.message : SERVER_MESSAGE)
     } finally {
       setLoading(false)
     }
@@ -121,17 +175,32 @@ export default function UploadPage({ onPlanLoaded }: Props) {
     })()
   }, [searchParams, setSearchParams])
 
+  // Takes a file the organiser chose or dropped. A file that isn't an .xlsx
+  // is not kept: the drop zone goes back to empty and says why, so Generate
+  // plan can't send it. Either way, an error from an earlier attempt is
+  // cleared, since it was about a different file.
+  const chooseFile = useCallback((f: File) => {
+    const problem = checkRingPlanFile(f)
+    setFileError(problem)
+    setError(null)
+    setFile(problem ? null : f)
+    setSampleLoaded(false)
+  }, [])
+
   const onDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault()
     setDragging(false)
     const f = e.dataTransfer.files[0]
-    if (f) { setFile(f); setSampleLoaded(false) }
-  }, [])
+    if (f) chooseFile(f)
+  }, [chooseFile])
 
   const onFileChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const f = e.target.files?.[0]
-    if (f) { setFile(f); setSampleLoaded(false) }
-  }, [])
+    if (f) chooseFile(f)
+    // Empty the input so choosing the same file again (after fixing it)
+    // still counts as a change and is picked up.
+    e.target.value = ''
+  }, [chooseFile])
 
   return (
     <div className="min-h-screen bg-background flex justify-center p-6">
@@ -184,7 +253,7 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                       </svg>
                       <span className="text-sm font-medium">{file.name}</span>
                       <Button variant="ghost" size="sm" type="button"
-                        onClick={e => { e.preventDefault(); setFile(null); setSampleLoaded(false) }}
+                        onClick={e => { e.preventDefault(); setFile(null); setSampleLoaded(false); setError(null) }}
                         className="text-xs text-muted-foreground h-auto py-0">
                         Remove
                       </Button>
@@ -212,8 +281,17 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                     className="sr-only"
                     onChange={onFileChange}
                     disabled={loading}
+                    aria-invalid={fileError ? true : undefined}
+                    aria-describedby={fileError ? 'ring-plan-file-error' : undefined}
                   />
                 </label>
+                {/* role="alert" makes screen readers read the message out as
+                    soon as it appears, since focus stays on the picker. */}
+                {fileError && (
+                  <p id="ring-plan-file-error" role="alert" className="text-sm text-destructive">
+                    {fileError}
+                  </p>
+                )}
               </Field>
 
               {/* Timing */}
@@ -282,8 +360,11 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                 )}
               </p>
 
+              {/* role="alert": read out as soon as it appears. It sits directly
+                  above the button just pressed, so it is in view on a short
+                  laptop screen too. */}
               {error && (
-                <p className="text-sm text-destructive">{error}</p>
+                <p role="alert" className="text-sm text-destructive">{error}</p>
               )}
 
               <Button
@@ -293,6 +374,17 @@ export default function UploadPage({ onPlanLoaded }: Props) {
               >
                 {loading ? 'Importing…' : 'Generate plan'}
               </Button>
+
+              {/* Said here, before any work, so the sign-up at Export is
+                  expected rather than a wall at the end. Matches the landing
+                  page's wording ("Exporting needs a free account"). Only for
+                  visitors without an account; `?.` reads is_anonymous only
+                  when there is a user, giving undefined (falsy) otherwise. */}
+              {user?.is_anonymous && (
+                <p className="text-center text-sm text-balance text-muted-foreground">
+                  No account needed to see clashes and move classes. Saving or exporting asks for a free account.
+                </p>
+              )}
 
             </FieldGroup>
           </CardContent>

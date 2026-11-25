@@ -143,7 +143,7 @@ export default function AuthCallback() {
     <div className="max-w-screen-sm mx-auto px-6 py-16 text-center">
       {error ? (
         <>
-          <h1 className="text-lg font-semibold tracking-tight">Confirmation failed</h1>
+          <h1 className="text-3xl font-extrabold tracking-[-0.02em]">Confirmation failed</h1>
           <p className="mt-2 text-sm text-muted-foreground">{error}</p>
           {/* Full page load rather than a client navigation: it leaves the spent
               token behind in the URL and lets AuthProvider start a fresh
@@ -154,7 +154,7 @@ export default function AuthCallback() {
         </>
       ) : confirmed ? (
         <>
-          <h1 className="text-lg font-semibold tracking-tight">Email confirmed</h1>
+          <h1 className="text-3xl font-extrabold tracking-[-0.02em]">Email confirmed</h1>
           <p className="mt-2 text-sm text-muted-foreground">
             You can close this window and go back to where you were working — your work is still
             open there, and it will pick up your new account automatically.
@@ -168,7 +168,7 @@ export default function AuthCallback() {
         </>
       ) : (
         <>
-          <h1 className="text-lg font-semibold tracking-tight">Confirming your email…</h1>
+          <h1 className="text-3xl font-extrabold tracking-[-0.02em]">Confirming your email…</h1>
           <p className="mt-2 text-sm text-muted-foreground">This only takes a moment.</p>
         </>
       )}

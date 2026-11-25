@@ -7,6 +7,7 @@ import { useAuth } from '@/lib/AuthContext'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardTitle } from '@/components/ui/card'
 import type { ShowPlan } from '../types'
+import { displayShowName } from '../lib/showName'
 
 interface PlanMeta {
   id: string
@@ -62,7 +63,7 @@ export default function PlansPage({ onPlanLoaded }: Props) {
   return (
     <div className="max-w-2xl mx-auto p-8 flex flex-col gap-6">
       {/* <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Saved plans</h1>
+        <h1 className="text-3xl font-extrabold tracking-[-0.02em]">Saved plans</h1>
       </div> */}
 
       {/* Upsell card for anonymous users */}
@@ -72,7 +73,7 @@ export default function PlansPage({ onPlanLoaded }: Props) {
             <div className="flex items-start gap-3">
               <Sparkles className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
               <div>
-                <CardTitle className="font-medium">Save multiple ring plans</CardTitle>
+                <CardTitle>Save multiple ring plans</CardTitle>
                 <CardDescription className="mt-0.5">
                   Create an account to keep all your shows in one place and unlock exports.
                 </CardDescription>
@@ -101,7 +102,7 @@ export default function PlansPage({ onPlanLoaded }: Props) {
             <Card key={p.id}>
               <CardContent className="flex items-center justify-between py-4">
                 <div>
-                  <CardTitle className="text-base">{p.show_name || 'Untitled plan'}</CardTitle>
+                  <CardTitle className="text-base">{displayShowName(p.show_name)}</CardTitle>
                   {p.agility_plaza_id && <CardDescription>{p.agility_plaza_id}</CardDescription>}
                   <CardDescription className="text-xs mt-0.5">
                     {new Date(p.created_at).toLocaleDateString()}
