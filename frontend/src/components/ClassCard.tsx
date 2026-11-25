@@ -2,10 +2,12 @@ import { Pin, PinOff } from 'lucide-react'
 import { useDraggable } from '@dnd-kit/core'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import type { ClassSlot } from '../types'
-import { HEIGHT_ABBREV, gradeLabel } from '../lib/classLabel'
+import { gradeLabel } from '../lib/classLabel'
 import { classLabel } from '../lib/classLabel'
 import ClashTag from './ClashTag'
-import MoveMenu, { type MoveAction, type MoveTargetRing } from './MoveMenu'
+import HeightTag from './HeightTag'
+import { heightColour } from '../lib/heightColour'
+import MoveMenu, { MoveChip, type MoveAction, type MoveTargetRing } from './MoveMenu'
 
 function formatTime(t: string): string {
   return t
@@ -15,16 +17,25 @@ function formatTime(t: string): string {
 // full three-line layout needs. Drop lines rather than let the text spill.
 //
 // 'sliver' is the floor: below ~18px no text is legible at all, so the card
-// becomes a bare height-coloured bar and defers its detail to hover. Roughly one
+// becomes a bare bar filled with its height colour and defers its detail to
+// hover. Roughly one
 // class in six runs under 10 minutes, so this rung sees real use.
 export type Density = 'full' | 'compact' | 'tiny' | 'sliver'
 
-/** Smallest card height, in pixels, that has room for the visible "Move" label. */
-const MOVE_LABEL_MIN_PX = 74
-
+// The cut-offs are the heights each layout needs, worked out from its rows
+// (every row is one 16px line, including the 16px Move chip) plus its padding
+// (`pad` below) and a clash card's 2px border top and bottom:
+// - full, three rows: 16 + 2 + 16 + 4 + 16 (rows and gaps) + 12 (py-1.5) + 4 = 70px
+// - compact, two rows: 16 + 16 + 4 (py-0.5) + 4 = 40px, plus 2px so that the
+//   Move chip in the bottom-right corner (16px tall, 4px in from the edge)
+//   clears the first row: 42px
+// - tiny, one row: 16, centred, no vertical padding
+// A card shorter than its layout would clip its last row, or push the corner
+// Move chip up into the row above it, so these must change if a row, the
+// padding or the chip does.
 function densityFor(heightPx: number): Density {
-  if (heightPx >= 62) return 'full'
-  if (heightPx >= 36) return 'compact'
+  if (heightPx >= 70) return 'full'
+  if (heightPx >= 42) return 'compact'
   if (heightPx >= 18) return 'tiny'
   return 'sliver'
 }
@@ -52,16 +63,7 @@ interface Props {
    * clashing card, so it cannot also mean "this is the one".
    */
   focused?: boolean
-  heightColor: string
   density?: Density
-  /**
-   * The card's height in pixels (3px per minute of running time, so a 25-minute
-   * class is 75px). Used to decide whether there is room to draw the visible
-   * "Move" label: the three rows of text need about 74px before a label in the
-   * bottom-right corner stops landing on the entries line. Omitted in the
-   * DragOverlay, which has no Move menu.
-   */
-  heightPx?: number
   emphasis?: Emphasis
   /** Omitted in the DragOverlay, where the toggle would have nothing to act on. */
   onTogglePin?: () => void
@@ -117,7 +119,12 @@ function PinToggle({ isPinned, onToggle }: { isPinned: boolean; onToggle: () => 
             aria-label={label}
             className={[
               // `relative z-10` lifts the pin above the card-wide Move button.
-              'relative z-10 shrink-0 -my-0.5 -mr-0.5 p-0.5 rounded transition-opacity hover:bg-foreground/10',
+              // The icon is 11px, but the button is a 24px square (`size-6`),
+              // the smallest target WCAG 2.5.8 accepts, so it can be hit
+              // without landing on the Move button around it. The negative
+              // margins (`-my-1.5 -mx-1`) let that square overhang the row
+              // instead of making the row, and so the card, taller.
+              'relative z-10 grid size-6 shrink-0 -my-1.5 -mx-1 place-items-center rounded transition-opacity hover:bg-foreground/10',
               isPinned
                 ? 'text-primary opacity-100'
                 : 'text-muted-foreground opacity-0 group-hover/card:opacity-100 focus-visible:opacity-100',
@@ -134,11 +141,10 @@ function PinToggle({ isPinned, onToggle }: { isPinned: boolean; onToggle: () => 
 
 // Pure display — used inside DragOverlay where no draggable context exists
 export function ClassCardDisplay({
-  slot, isClash, clashSentence = null, focused = false, heightColor, density = 'full', heightPx, emphasis = 'none', onTogglePin, move,
+  slot, isClash, clashSentence = null, focused = false, density = 'full', emphasis = 'none', onTogglePin, move,
 }: Props) {
   const { class: cls, startTime, endTime } = slot
 
-  const height = HEIGHT_ABBREV[cls.height] ?? cls.height
   const grade = gradeLabel(cls)
   const isPinned = Boolean(slot.pinnedStart)
   const overrun = slot.pinOverrunMins ?? 0
@@ -176,19 +182,31 @@ export function ClassCardDisplay({
   // able to show together.
   const focusClass = focused ? 'outline-[3px] outline-offset-2 outline-foreground' : ''
 
-  // The visible "Move" label needs the tallest layout *and* enough height for it
-  // to sit clear of the entries line. Below that the invisible button still
-  // covers the card, so it can be clicked or tabbed to; only the label is dropped.
-  const showMoveLabel = density === 'full' && (heightPx === undefined || heightPx >= MOVE_LABEL_MIN_PX)
+  // The visible "Move ▾" chip for a tiny card, drawn in its one row (see
+  // below). Full and compact cards get theirs in the bottom-right corner from
+  // MoveMenu instead, always, however short the card: dragging is not obvious
+  // to every organiser (PRODUCT.md), and the short cards are often the
+  // clashing ones they need to move. The chip is only a picture; the real
+  // button is the invisible one over the whole card (see MoveMenu). Null in
+  // the DragOverlay, which has no menu.
+  const moveChip = move ? <MoveChip /> : null
 
-  const pad = density === 'full' ? 'px-2.5 py-2' : density === 'compact' ? 'px-2.5 py-1' : 'px-2 py-0.5'
+  // Padding per layout. The vertical padding is part of the heights in
+  // `densityFor`, so change both together. A tiny card has no vertical padding
+  // and centres its one row instead (`flex flex-col justify-center`), so the
+  // 16px row fits the shortest tiny card (18px) inside its border.
+  const pad = density === 'full'
+    ? 'px-2.5 py-1.5'
+    : density === 'compact'
+      ? 'px-2.5 py-0.5'
+      : 'flex flex-col justify-center px-2'
 
   // One border colour, chosen by priority, so two border-colour classes never
   // compete (Tailwind would then pick by stylesheet order, not by intent).
   // A clash is the pen red; a pin that cannot be honoured is the next most
   // urgent and keeps the generic error red (it is not a clash); then a plain
-  // pin; then the resting grey. The left stripe is set separately by
-  // `heightColor`, so this never touches the height cue.
+  // pin; then the resting grey. The height is shown by the height tag (or a
+  // sliver's fill), never by the border, so this never touches the height cue.
   const borderColour = isClash
     ? 'border-clash'
     : overrun > 0
@@ -207,22 +225,28 @@ export function ClassCardDisplay({
     : emphasis === 'idle' ? 'opacity-35'
     : ''
 
-  // Below the text threshold the card carries its meaning entirely through the
-  // height-class colour, so keep the left border and drop everything else.
+  // Below the text threshold there is no room for the height tag, so the
+  // card carries its height as a pale fill in the height colour with a border
+  // to match (the `sliver-tone` rule in index.css, which reads `--tone`).
   if (density === 'sliver') {
     return (
       <WithTooltip text={detail}>
         <div
+          // `--tone` is a CSS variable set on this element only, e.g.
+          // `var(--height-lge)`. React accepts custom properties in `style`,
+          // but TypeScript's style type does not list them, hence the cast.
+          style={{ '--tone': heightColour(cls.height) } as React.CSSProperties}
           className={[
-            'relative h-full rounded-sm border-l-4 transition-opacity',
-            isClash ? 'border-2' : 'border',
+            'relative h-full rounded-sm border transition-opacity sliver-tone',
             emphasisClass,
             focusClass,
-            // A clash keeps the height-colour stripe on the left (it is the
-            // only height cue a sliver has) and adds a full pen border plus
-            // diagonal hatching, so the clash does not depend on colour alone.
-            isClash ? `${heightColor} clash-hatch` : `${heightColor} bg-card`,
-            borderColour,
+            // A clash adds a full 2px pen border and diagonal pen hatching
+            // over the height fill, so the clash does not depend on colour
+            // alone and the height still shows through it. A pin or an
+            // overrun takes over the border too; at rest the border stays the
+            // height colour from `sliver-tone`.
+            isClash ? 'border-2 clash-hatch' : '',
+            borderColour === 'border-border' ? '' : borderColour,
           ].join(' ')}
         >
           {/* A sliver has no room for text, so say it for screen readers. */}
@@ -239,27 +263,30 @@ export function ClassCardDisplay({
     <WithTooltip text={detail}>
     <div
       className={[
-        'group/card relative h-full overflow-hidden rounded-md border-l-4 text-xs transition-opacity',
+        // `@container/card` makes this card a size container named "card",
+        // so rows inside it can respond to its width (see the entries count).
+        '@container/card group/card relative h-full overflow-hidden rounded-md text-xs transition-opacity',
         isClash ? 'border-2' : 'border',
         pad,
         emphasisClass,
         focusClass,
-        // The height-colour stripe stays on a clashing card, so it still says
-        // Lge/Int/Med/Sml. The clash is the full 2px pen border, the pale pen
-        // tint, and the "Clash" label further down.
-        isClash
-          ? `${heightColor} bg-clash/10`
-          : `${heightColor} bg-card`,
+        // The clash is the full 2px pen border, the pale pen tint, and the
+        // "Clash" label further down. The height tag stays as it is, so a
+        // clashing card still says Lge/Int/Med/Sml.
+        isClash ? 'bg-clash/10' : 'bg-card',
         borderColour,
       ].join(' ')}
     >
-      {/* Grade is shrink-0 so the class name yields first: a truncated name is
-          still recognisable, but a missing grade hides half of what decides
-          whether this class can move. Height is abbreviated because the left
-          border already colour-codes it. */}
+      {/* The row opens with the height tag ("LGE" on its height colour), then
+          the number and type. The tag replaces the plain-text height, so the
+          height is said once, in colour and word together. Grade is shrink-0
+          so the class name yields first: a truncated name is still
+          recognisable, but a missing grade hides half of what decides whether
+          this class can move. */}
       <div className="flex items-center gap-1.5">
+        <HeightTag height={cls.height} />
         <span className={['font-medium text-foreground truncate min-w-0', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
-          #{cls.numberLabel ?? cls.number} {height} {cls.type}
+          #{cls.numberLabel ?? cls.number} {cls.type}
         </span>
         <span className="ml-auto flex items-center gap-1 shrink-0">
           {grade && (
@@ -270,6 +297,16 @@ export function ClassCardDisplay({
               spare row and keep it here. */}
           {isClash && density !== 'full' && <ClashTag className="shrink-0">Clash</ClashTag>}
           {onTogglePin && <PinToggle isPinned={isPinned} onToggle={onTogglePin} />}
+          {/* A tiny card (a 6–13 minute class) has this one row only, and a
+              chip that is always there would cut the class name down to
+              "#8 Sml …", losing the class type. So here the chip appears when
+              the pointer is over the card (`group-hover/card`) or the Move
+              button has keyboard focus (`group-focus-within/card`). The whole
+              card still opens the menu on a click, the same as every other
+              card, whose always-visible chips teach that. */}
+          {density === 'tiny' && moveChip && (
+            <span className="hidden group-hover/card:flex group-focus-within/card:flex">{moveChip}</span>
+          )}
         </span>
       </div>
 
@@ -285,22 +322,43 @@ export function ClassCardDisplay({
       )}
 
       {(density === 'full' || density === 'compact') && startTime && (
-        <div className={[mutedText, density === 'full' ? 'mt-1' : ''].join(' ')}>
-          {/* On the tallest cards the Move label sits in the bottom-right corner
-              beside this row, so the dash is closed up ("09:12–09:39") to leave
-              it room in the narrowest ring column; with no label to fit, the
-              roomier "09:12 – 09:39" stays. */}
-          <span className="font-mono">
-            {formatTime(startTime)}{showMoveLabel && move ? '–' : ' – '}{formatTime(endTime)}
+        // The last row of a full or compact card. The Move chip sits in the
+        // card's bottom-right corner, level with this row, so `mr-12` (48px)
+        // ends the row before the chip, and `overflow-hidden` clips anything
+        // that would still run under it.
+        <div className={['flex items-center gap-1 overflow-hidden mr-12', mutedText, density === 'full' ? 'mt-1' : ''].join(' ')}>
+          {/* The dash is always closed up ("09:12–09:39"), on every card, so
+              times read the same everywhere and leave room for the chip in
+              the narrowest ring column. `whitespace-nowrap` keeps the range on
+              one line. */}
+          <span className="font-mono whitespace-nowrap">
+            {formatTime(startTime)}–{formatTime(endTime)}
           </span>
-          {density === 'compact' && <span className="ml-1">· {cls.entries}</span>}
+          {/* The entries count on a compact card gives way first when the
+              ring column is narrow (more rings on the day), so the times are
+              never cut. `@[10rem]/card:inline` is a container query: it shows
+              the count only when the card's content is at least 160px wide
+              (times plus count plus the chip's 48px), measured on the card
+              itself (`@container/card` below), not on the window. */}
+          {density === 'compact' && <span className="hidden whitespace-nowrap @[10rem]/card:inline">· {cls.entries}</span>}
         </div>
       )}
 
-      {/* The Move button is invisible and covers the whole card. Only the
-          tallest cards have room for its visible "Move" label, which sits in the
-          bottom-right corner; shorter cards keep the button without the label. */}
-      {move && <MoveMenu classLabel={classLabel(cls)} showLabel={showMoveLabel} clashSentence={clashSentence} {...move} />}
+      {/* The real Move button: invisible, covering the whole card, so a click
+          anywhere on the card opens the menu. On full and compact cards it
+          also draws the visible "Move ▾" chip in the bottom-right corner
+          (`showLabel`), 4px in from the edges. The 16px chip then always sits
+          level with the card's last row (the times), never the rows above:
+          the layout heights in `densityFor` guarantee it. A tiny card draws
+          its chip in its one row instead (above). */}
+      {move && (
+        <MoveMenu
+          classLabel={classLabel(cls)}
+          showLabel={density === 'full' || density === 'compact'}
+          clashSentence={clashSentence}
+          {...move}
+        />
+      )}
       </div>
     </WithTooltip>
   )
@@ -313,7 +371,7 @@ interface CardProps extends Props {
 
 // Draggable wrapper — absolutely positioned on its ring's timeline.
 export default function ClassCard({
-  slot, isClash, clashSentence, focused, heightColor, top, height, emphasis, onTogglePin, move,
+  slot, isClash, clashSentence, focused, top, height, emphasis, onTogglePin, move,
 }: CardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: slot.class.number })
 
@@ -351,9 +409,7 @@ export default function ClassCard({
         isClash={isClash}
         clashSentence={clashSentence}
         focused={focused}
-        heightColor={heightColor}
         density={densityFor(height)}
-        heightPx={height}
         emphasis={emphasis}
         onTogglePin={onTogglePin}
         move={move}

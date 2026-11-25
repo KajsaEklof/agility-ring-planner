@@ -147,9 +147,9 @@ const FAQS: { id: string; question: string; answer: React.ReactNode }[] = [
 
 export default function HelpPage() {
   return (
-    <div className="max-w-screen-sm mx-auto px-6 py-3">
-      <h1 className="text-lg font-semibold tracking-tight">Help</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
+    <div className="max-w-screen-sm mx-auto px-6 py-8">
+      <h1 className="text-3xl font-extrabold tracking-[-0.02em]">Help</h1>
+      <p className="mt-3 text-muted-foreground">
         Answers to the questions we're asked most. Need a hand with something else? Email us at{' '}
         <a href={`mailto:${SUPPORT_EMAIL}`} className="underline">
           {SUPPORT_EMAIL}

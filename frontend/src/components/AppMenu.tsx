@@ -4,6 +4,8 @@ import { useQueryClient } from '@tanstack/react-query'
 import { FileUp, FolderOpen, LogIn, LogOut, Menu as MenuIcon, MessageCircleQuestionMark, UserPlus } from 'lucide-react'
 import { useAuth } from '@/lib/AuthContext'
 import { buttonVariants } from '@/components/ui/button'
+import { toggleTheme, useNight } from '@/lib/theme'
+import { ThemeSwitchArt } from './ThemeSwitch'
 
 /**
  * Shared look for each row in the menu. `data-highlighted` is the attribute
@@ -12,7 +14,7 @@ import { buttonVariants } from '@/components/ui/button'
  * rules size and colour the leading icon on every row.
  */
 const itemClass =
-  'flex cursor-default items-center gap-2 rounded-sm px-2 py-1.5 text-sm outline-none select-none ' +
+  'flex cursor-default items-center gap-2.5 rounded-sm px-2.5 py-2 text-sm font-bold outline-none select-none ' +
   'data-highlighted:bg-muted data-highlighted:text-foreground ' +
   '[&_svg]:size-4 [&_svg]:shrink-0 [&_svg]:text-muted-foreground'
 
@@ -31,6 +33,9 @@ const itemClass =
  * - Help (`/help`).
  * - Log in and Create account for an anonymous visitor (someone using the app
  *   without an account yet), or Log out for a signed-in one.
+ * - Dark mode, the same on/off switch the navigation bar shows (see
+ *   ThemeSwitch.tsx). It is a checkbox row, so choosing it flips the theme and
+ *   leaves the menu open, the way a switch should behave.
  *
  * Base UI's `Menu` handles the keyboard (arrow keys move between rows, Escape
  * closes it and returns focus to the button) and tells screen readers it is a
@@ -46,6 +51,8 @@ export default function AppMenu() {
   // `?.` reads `is_anonymous` only if `user` exists; `?? true` treats "no user
   // yet" as anonymous.
   const isAnon = user?.is_anonymous ?? true
+  // True while the dark print is showing; drives the Dark mode row's switch.
+  const night = useNight()
 
   return (
     <Menu.Root>
@@ -58,7 +65,9 @@ export default function AppMenu() {
           the button, right edges aligned, flipping if there is no room. */}
       <Menu.Portal>
         <Menu.Positioner align="end" sideOffset={6} className="z-50 outline-none">
-          <Menu.Popup className="min-w-52 rounded-md border bg-popover p-1 text-popover-foreground shadow-md outline-none">
+          {/* The open menu is a panel drawn in ink: 2px border, square
+              corners, flat (no shadow), like the landing page's menu. */}
+          <Menu.Popup className="min-w-56 border-2 border-foreground bg-popover p-1 text-popover-foreground outline-none">
             {/* `LinkItem` is a menu row that is a real link; `render` swaps its
                 plain `<a>` for React Router's `Link`, which changes page
                 without reloading the app (and so keeps the open plan). */}
@@ -75,7 +84,7 @@ export default function AppMenu() {
               Help
             </Menu.LinkItem>
 
-            <Menu.Separator className="-mx-1 my-1 h-px bg-border" />
+            <Menu.Separator className="-mx-1 my-1 h-0.5 bg-rule" />
 
             {isAnon ? (
               <>
@@ -103,6 +112,20 @@ export default function AppMenu() {
                 Log out
               </Menu.Item>
             )}
+
+            <Menu.Separator className="-mx-1 my-1 h-0.5 bg-rule" />
+
+            {/* `checked` and `onCheckedChange` make this a controlled
+                checkbox row: screen readers hear "Dark mode, checked" or
+                "not checked", and choosing it does not close the menu. */}
+            <Menu.CheckboxItem
+              checked={night}
+              onCheckedChange={toggleTheme}
+              className={itemClass + ' justify-between [&_svg]:text-foreground'}
+            >
+              Dark mode
+              <ThemeSwitchArt night={night} />
+            </Menu.CheckboxItem>
           </Menu.Popup>
         </Menu.Positioner>
       </Menu.Portal>

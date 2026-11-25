@@ -11,7 +11,7 @@ import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabase'
 import { hasAuthRedirectParams, isAuthCallbackPath } from './authRedirect'
-import UpgradeModal from '@/components/UpgradeModal'
+import UpgradeModal, { type AccountReason } from '@/components/UpgradeModal'
 import LoginModal from '@/components/LoginModal'
 import ProGateModal from '@/components/ProGateModal'
 
@@ -29,7 +29,11 @@ type AuthContextType = {
   // Opens the account-upgrade modal if the current session is anonymous, then
   // calls onSuccess once the identity is linked. Calls onSuccess immediately if
   // the user already has a permanent account.
-  requireAccount: (onSuccess: () => void) => void
+  // `reason` names the action that needs the account ('save' or 'export'), so
+  // the dialog can explain that action instead of pitching accounts in
+  // general. Leave it out when the visitor asked for an account directly
+  // (the "Create account" buttons).
+  requireAccount: (onSuccess: () => void, reason?: AccountReason) => void
   showLogin: () => void
   // Opens the pro-gate dialog, typically with the upgrade_required error
   // message returned by the API.
@@ -44,6 +48,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [upgradeModalOpen, setUpgradeModalOpen] = useState(false)
+  // Why the create-account dialog is open, e.g. 'export'; undefined when the
+  // visitor opened it themselves. Picks the dialog's title and explanation.
+  const [upgradeReason, setUpgradeReason] = useState<AccountReason | undefined>(undefined)
   const [loginModalOpen, setLoginModalOpen] = useState(false)
   const [proGateMessage, setProGateMessage] = useState<string | null>(null)
   const [proGateOpen, setProGateOpen] = useState(false)
@@ -179,12 +186,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     await supabase.auth.signOut()
   }
 
-  const requireAccount = (onSuccess: () => void) => {
+  const requireAccount = (onSuccess: () => void, reason?: AccountReason) => {
     if (!user?.is_anonymous) {
       onSuccess()
       return
     }
     pendingCallback.current = onSuccess
+    setUpgradeReason(reason)
     setUpgradeModalOpen(true)
   }
 
@@ -202,13 +210,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       {children}
       <UpgradeModal
         open={upgradeModalOpen}
+        reason={upgradeReason}
         onClose={() => setUpgradeModalOpen(false)}
         onShowLogin={() => { setUpgradeModalOpen(false); setLoginModalOpen(true) }}
       />
       <LoginModal
         open={loginModalOpen}
         onClose={() => setLoginModalOpen(false)}
-        onShowSignUp={() => { setLoginModalOpen(false); setUpgradeModalOpen(true) }}
+        onShowSignUp={() => { setLoginModalOpen(false); setUpgradeReason(undefined); setUpgradeModalOpen(true) }}
       />
       <ProGateModal
         open={proGateOpen}

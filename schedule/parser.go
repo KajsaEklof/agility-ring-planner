@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -10,11 +11,35 @@ import (
 	"github.com/xuri/excelize/v2"
 )
 
+// ErrNotXLSX means the uploaded bytes are not an Excel .xlsx file at all, e.g.
+// a Markdown note, a PDF, or an old-style .xls workbook. An .xlsx file is a zip
+// archive of XML files, so excelize fails to open anything else with an error
+// such as "zip: not a valid zip file".
+//
+// It is a "sentinel error": one fixed error value that callers compare against
+// with errors.Is, instead of matching on message text. ParseXLSX wraps it
+// (fmt.Errorf with %w) so the original detail survives for the server log
+// while the HTTP handler can still recognise the kind of failure and show the
+// organiser a plain-English message.
+var ErrNotXLSX = errors.New("not an xlsx spreadsheet")
+
+// ErrNotRingPlan means the file is a real spreadsheet but not an Agility Plaza
+// ring plan: no sheet has the header row with an "Unassigned" column, or the
+// workbook has no day sheets at all (only an Overview, or nothing). For
+// example, a show's entries list or a judge's schedule exported as .xlsx.
+var ErrNotRingPlan = errors.New("not an Agility Plaza ring plan")
+
 // ParseXLSX parses an Agility Plaza XLSX file into a ShowPlan.
+//
+// Errors wrap ErrNotXLSX when the bytes are not a spreadsheet, and
+// ErrNotRingPlan when the spreadsheet does not have a ring plan's layout, so
+// callers can tell the two apart with errors.Is.
 func ParseXLSX(data []byte, timing TimingConfig) (*ShowPlan, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
-		return nil, fmt.Errorf("opening XLSX: %w", err)
+		// Two %w verbs wrap both errors: errors.Is finds ErrNotXLSX, and the
+		// message keeps excelize's own detail for the log.
+		return nil, fmt.Errorf("opening XLSX: %w: %w", ErrNotXLSX, err)
 	}
 	defer f.Close()
 
@@ -36,6 +61,12 @@ func ParseXLSX(data []byte, timing TimingConfig) (*ShowPlan, error) {
 			return nil, fmt.Errorf("sheet %q: %w", sheetName, err)
 		}
 		plan.DayPlans = append(plan.DayPlans, day)
+	}
+
+	// A workbook with no day sheets would open as an empty board with nothing
+	// to plan, so it is refused here rather than shown.
+	if len(plan.DayPlans) == 0 {
+		return nil, fmt.Errorf("%w: no day sheets found", ErrNotRingPlan)
 	}
 
 	return plan, nil
@@ -72,7 +103,7 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		}
 	}
 	if headerRowIdx < 0 {
-		return nil, fmt.Errorf("could not find header row containing 'Unassigned'")
+		return nil, fmt.Errorf("%w: could not find header row containing 'Unassigned'", ErrNotRingPlan)
 	}
 
 	headerRow := rows[headerRowIdx]
@@ -94,7 +125,7 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		}
 	}
 	if unassignedCol < 0 {
-		return nil, fmt.Errorf("Unassigned column not found in header row")
+		return nil, fmt.Errorf("%w: Unassigned column not found in header row", ErrNotRingPlan)
 	}
 
 	day := &DayPlan{

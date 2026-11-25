@@ -40,7 +40,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
         {children}
       </main>
       {!isBoard && (
-        <footer className="border-t p-4 text-center text-[0.85rem] text-muted-foreground">
+        <footer className="border-t-[3px] border-foreground bg-card px-6 py-3 text-center text-[0.85rem] text-muted-foreground">
           &copy; 2026 All rights reserved. Built for agility show organisers.
         </footer>
       )}

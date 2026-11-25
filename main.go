@@ -3,6 +3,7 @@ package main
 import (
 	"embed"
 	"encoding/json"
+	"errors"
 	"io"
 	"io/fs"
 	"log"
@@ -27,21 +28,27 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The messages below are read by organisers, not developers, so they say
+	// what went wrong and what to do in plain words. The technical detail goes
+	// to the server log (log.Printf) for debugging instead.
 	if err := r.ParseMultipartForm(32 << 20); err != nil {
-		writeJSON(w, errorResponse("parsing form: "+err.Error()))
+		log.Printf("import: parsing form: %v", err)
+		writeJSON(w, errorResponse(importRetryMessage))
 		return
 	}
 
 	file, _, err := r.FormFile("file")
 	if err != nil {
-		writeJSON(w, errorResponse("missing 'file' field: "+err.Error()))
+		log.Printf("import: missing 'file' field: %v", err)
+		writeJSON(w, errorResponse(importRetryMessage))
 		return
 	}
 	defer file.Close()
 
 	data, err := io.ReadAll(file)
 	if err != nil {
-		writeJSON(w, errorResponse("reading file: "+err.Error()))
+		log.Printf("import: reading file: %v", err)
+		writeJSON(w, errorResponse(importRetryMessage))
 		return
 	}
 
@@ -55,7 +62,8 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 
 	plan, err := schedule.ParseXLSX(data, timing)
 	if err != nil {
-		writeJSON(w, errorResponse("parsing XLSX: "+err.Error()))
+		log.Printf("import: parsing XLSX: %v", err)
+		writeJSON(w, errorResponse(importErrorMessage(err)))
 		return
 	}
 
@@ -68,6 +76,30 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{"success": true, "plan": plan})
 }
 
+// importRetryMessage is shown when the upload itself failed on the way in
+// (the form or file could not be read), which is usually a dropped connection
+// rather than anything wrong with the file.
+const importRetryMessage = "The file didn't arrive in one piece. Please choose it again and press Generate plan."
+
+// importErrorMessage turns a ParseXLSX error into a sentence an organiser can
+// act on. err is the error ParseXLSX returned; errors.Is looks through the
+// wrapping for the sentinel values that say what kind of failure it was. For
+// example, uploading notes.md gives ErrNotXLSX and the first message.
+func importErrorMessage(err error) string {
+	switch {
+	case errors.Is(err, schedule.ErrNotXLSX):
+		return "That file isn't an Excel spreadsheet (.xlsx). " +
+			"Download the ring plan from Agility Plaza and choose the .xlsx file it gives you."
+	case errors.Is(err, schedule.ErrNotRingPlan):
+		return "That spreadsheet isn't an Agility Plaza ring plan: it has no Unassigned column. " +
+			"Download the ring plan with entries from Agility Plaza and choose that file."
+	default:
+		return "Something in this ring plan couldn't be read. " +
+			"Download a fresh copy from Agility Plaza and try again, or email me the file and I'll take a look."
+	}
+}
+
+// writeJSON encodes v as the JSON response body, e.g. {"success": true}.
 func writeJSON(w http.ResponseWriter, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	if err := json.NewEncoder(w).Encode(v); err != nil {

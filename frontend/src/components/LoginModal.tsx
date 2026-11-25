@@ -65,7 +65,10 @@ export default function LoginModal({ open, onClose, onShowSignUp }: Props) {
               type="password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
-              placeholder="••••••••"
+              // No placeholder: a row of dots looks like a password is
+              // already filled in. "current-password" lets password managers
+              // fill the saved one.
+              autoComplete="current-password"
               minLength={6}
               required
             />

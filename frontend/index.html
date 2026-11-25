@@ -13,6 +13,24 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Agility Ring Planner</title>
+    <!--
+      Theme bootstrap. It runs before any CSS is painted so the app never
+      flashes the wrong theme.
+      - It reads the saved choice from localStorage (a small key/value store the
+        browser keeps per site) under the key "themeMode", value "light" or
+        "dark". The landing page writes the same key and the two share a site,
+        so a choice made on either carries over to the other.
+      - With no saved choice it sets nothing, and the CSS follows the operating
+        system's setting (the prefers-color-scheme media query).
+      - A saved choice becomes <html data-theme="...">, which index.css reads.
+      - try/catch matters because localStorage throws in some private windows.
+    -->
+    <script>
+      try {
+        const saved = localStorage.getItem('themeMode');
+        if (saved === 'dark' || saved === 'light') document.documentElement.dataset.theme = saved;
+      } catch (_) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

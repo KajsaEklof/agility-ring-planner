@@ -12,6 +12,7 @@ colors:
   on-zone: "#14161a"
   focus: "#1d4fb8"
   ground-edge: "#aebfdc"
+  well: "#f3f6fb"
   night-paper: "#10151d"
   night-panel: "#151c27"
   night-rule: "#233148"
@@ -22,6 +23,7 @@ colors:
   night-on-zone: "#10151d"
   night-focus: "#8fb4ff"
   night-ground-edge: "#2c3d59"
+  night-well: "#0c1017"
 typography:
   display:
     fontFamily: "Overpass, Atkinson Hyperlegible, sans-serif"
@@ -141,7 +143,7 @@ components:
 
 Every surface is a printed agility course plan laid on the organiser's desk: a white sheet of squared paper with pale blue rules, a thick black border and a title strip across the top, black line-work for everything structural, and a judge's red biro for anything that needs attention. Content is a course to walk. Sections are numbered obstacles in drawn circles, each on its own square-edged ground, zigzagging left and right down the sheet; a curved dashed course path swings across the grid from obstacle to obstacle, and the walk ends at FINISH. The night version is the same plan as a dark print with light lines; nothing about the structure changes, only the ink and the sheet swap.
 
-The world is defined by the shipped landing page (`landing/index.html`). The React app in `frontend/` still uses its own shadcn-based look and has not adopted this world; none of its tokens belong here. When the app adopts the world, it takes these tokens and rules rather than inventing parallel ones.
+The world is defined by the shipped landing page (`landing/index.html`) and carried into the React app in `frontend/` (see **The App** under Layout). The app's token block (`frontend/src/index.css`) repeats these names and values and maps the UI kit's names onto them; it adds no parallel palette.
 
 Density is generous and legible over clever. The readers are often older volunteers at a laptop, so type is large (18px body), contrast is high in both themes, every control carries its words, and meaning never rides on colour alone (WCAG 2.2 AA is the floor, as PRODUCT.md binds). The grid paper is atmosphere; reading text always sits on a solid panel, never on the rules.
 
@@ -211,6 +213,21 @@ From 641px up, each number circle sits in the blank margin beside its ground's t
 Spacing follows the 32px paper grid loosely, with rem steps of 0.5, 0.75, 1, 1.5, 2, 2.5 and 2.75. Breakpoints are 640px (phone), 880px (title block splits) and 936px (navigation folds into the Menu button).
 
 At 640px and below: the sheet loses its outer margin and side borders, grounds go full width with 1.75rem between them (inside a 1.75rem left margin and a 0.75rem right one), and number circles shrink to 2.75rem and stack above their text. The course path becomes one straight dashed line down the middle of the left margin, with a short level tick into the left of each circle and of the FINISH pill. A "Best on a laptop" note shows under the hero's account line on phones only.
+
+### The App
+
+The planner (`frontend/`) is the same sheet without the squared paper. The board is dense, with cards, time lines and clash marks across four or more rings, and grid lines behind it would be noise, so every app surface is a plain `paper` sheet. The rest of the world carries over:
+
+- **Title strip:** every page's navigation bar, and the plan board's two-row toolbar, is a `panel` closed by a 3px ink rule, with the wordmark (jump wing plus name) at the left. Links are Atkinson 700, red-pen underline on hover, ink underline for the current page. The footer sits under a 3px ink rule.
+- **Ring lanes:** each ring's lane is a `well` (`#f3f6fb`, night `#0c1017`), a quiet ground one step off the sheet, so the class cards on it read as slips of `panel`. Lanes and their headers are square-edged; ring names are Overpass 800. A lane being dragged over deepens to `rule`.
+- **Height tag:** a class card opens with its height as a small filled tag ("LGE", "INT", "MED", "SML"): Overpass 800 at 10px in capitals, 16px tall, 3px radius, `on-height` text on the height's colour (`height-lge` blue `#2b55a3`, `height-int` violet `#7a3fa8`, `height-med` teal `#127a7a`, `height-sml` copper `#a0561a`, `height-any` slate `#5b6372`; lighter versions with dark text at night). A combined height ("Int/Lge") splits the tag half and half. The tag says the height in word and colour together, so it never relies on colour alone. The height colours avoid pen red, zone yellow and course green, which already mean something. Each height is one variable, so a future user setting can recolour every tag and the key in one place. A sliver card, too short for a tag, is filled with a pale tint of its height colour instead. Height is never a bar down one side of the card. The board's **key** sits above the lanes: each tag beside its full name.
+- **Buttons:** the UI kit's `default` button is the contact-zone yellow action (2px ink border, hover lift), used once per view region: Generate plan, Auto-order, a dialog's confirm, Join the beta. `outline` is the 2px ink outline for secondary actions (Export, Next clash, Cancel); `ghost` is words and an icon. The navigation bar carries no yellow, since the page below always has its own action.
+- **State marks are ink:** the kit's `primary` colour is ink, not yellow, because it marks state (the board's time line, drop markers, a pinned class, a ticked checkbox) and the One Zone Rule keeps yellow for actions.
+- **Panels:** cards are square with a `ground-edge` hairline; dialogs carry a 3px ink border, the settings and Auto-order drawers a 3px ink edge, menus a 2px ink border. All flat; the dimmed backdrop behind a dialog is plain, never blurred.
+- **Controls:** inputs, textareas and checkboxes are 2px `ink-soft` outlines on the panel; focus is the 3px focus-blue ring.
+- **Lunch break:** an empty slip with a 2px dashed soft-ink edge, a cup icon and its name; a pause in the course, not a class.
+- **Theme:** paper and night print from the same token block, following the OS until the visitor presses the switch (in the navigation bar, and as a Dark mode row in the plan board's Menu). The choice is stored under the same `themeMode` key as the landing page, so it carries across both.
+- **Type:** Atkinson Hyperlegible for everything people read and every control, at the app's working sizes (14px on the board, not the landing's 18px body); Overpass for the wordmark, page headings, the show name, ring names and panel titles. Caveat is not used in the app.
 
 ## Elevation & Depth
 

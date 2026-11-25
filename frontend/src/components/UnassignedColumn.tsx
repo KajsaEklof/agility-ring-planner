@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge'
 import { COLUMN_MIN_PX } from '../lib/timeAxis'
 import type { Class } from '../types'
 import { classLabel } from '../lib/classLabel'
+import HeightTag from './HeightTag'
 import MoveMenu, { type MoveAction, type MoveTargetRing } from './MoveMenu'
 
 /**
@@ -49,8 +50,11 @@ function UnassignedCard({
       // otherwise sit on top of the class details in this narrow card.
       className="relative rounded-md border border-dashed border-border px-2.5 pt-2 pb-8 text-xs text-muted-foreground"
     >
-      <div className="font-medium text-foreground">
-        #{cls.number} {cls.height} {cls.type}
+      {/* The same height tag as the cards on the board, so a class looks the
+          same before and after it is placed in a ring. */}
+      <div className="flex items-center gap-1.5 font-medium text-foreground">
+        <HeightTag height={cls.height} />
+        <span className="min-w-0">#{cls.number} {cls.type}</span>
       </div>
       {cls.grades && cls.grades.length > 0 && (
         <div className="mt-0.5">

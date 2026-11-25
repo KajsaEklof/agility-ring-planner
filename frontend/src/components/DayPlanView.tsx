@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { CircleCheck, PanelBottom, PanelRight, PlusCircle, Sparkles } from 'lucide-react'
+import { CircleCheck, Coffee, PanelBottom, PanelRight, PlusCircle, Sparkles } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -39,6 +39,7 @@ import type { MoveAction, MoveTargetRing } from './MoveMenu'
 import { clashCountText, clashDetails, clashPairSentence, type ClashDetail } from '../lib/clashes'
 import { classLabel } from '../lib/classLabel'
 import RingColumn from './RingColumn'
+import { HeightKey } from './HeightTag'
 import UnassignedColumn from './UnassignedColumn'
 import RingEditDialog from './RingEditDialog'
 import AutoOrderPanel from './AutoOrderPanel'
@@ -247,14 +248,6 @@ const boardKeyboardCoordinates: KeyboardCoordinateGetter = (event, { currentCoor
 const SCAN_DWELL_MS = 400
 
 // ---- component --------------------------------------------------------------
-
-const HEIGHT_COLORS: Record<string, string> = {
-  Large:        'border-l-blue-500',
-  Medium:       'border-l-green-600',
-  Small:        'border-l-orange-500',
-  Intermediate: 'border-l-purple-500',
-  Anysize:      'border-l-slate-400',
-}
 
 export default function DayPlanView({ day, timing, onDayChange }: Props) {
   const [currentDay, setCurrentDay] = useState(day)
@@ -466,7 +459,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     setCurrentDay(updated)
     onDayChange(updated)
     // They have found a way to move a class, so the hint has done its job.
-    dismissMoveHint()
+    // dismissMoveHint()
 
     // The card may now be in a different column, which React builds as a new
     // element, so the focus the keyboard user had would fall back to the top of
@@ -652,7 +645,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     setCurrentDay(updated)
     onDayChange(updated)
     // A completed drag also shows they know how to move a class.
-    dismissMoveHint()
+    // dismissMoveHint()
   }
 
   function addRing() {
@@ -853,17 +846,23 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         </span>
       </ToolbarPortal>
 
-      {/* First-visit hint. It cannot fit in the toolbar, so it takes one slim
-          line above the board, and only until the organiser has moved a class
-          or pressed "Got it"; after that the line is gone for good. */}
-      {!moveHintDismissed && (
-        <p className="mb-2 flex shrink-0 items-center gap-2 text-sm">
-          Drag a class, or select it and choose Move.
-          <Button size="sm" variant="outline" onClick={dismissMoveHint}>
-            Got it
-          </Button>
-        </p>
-      )}
+      {/* One slim line above the board: the first-visit hint on the left,
+          the height key on the right (`ml-auto`). `min-h-8` keeps the line the
+          height of the hint's button, so the board does not jump up when the
+          hint goes. */}
+      <div className="mb-2 flex min-h-8 shrink-0 flex-wrap items-center gap-x-4 gap-y-2">
+        {/* The hint shows only until the organiser has moved a class or
+            pressed "Got it"; after that it is gone for good. */}
+        {!moveHintDismissed && (
+          <p className="flex items-center gap-2 text-sm">
+            Drag a class, or select it and choose Move.
+            <Button size="sm" variant="outline" onClick={dismissMoveHint}>
+              Got it
+            </Button>
+          </p>
+        )}
+        <HeightKey className="ml-auto" />
+      </div>
 
       {/* Always present, even when empty: a screen reader only speaks changes
           to a live region that already existed on the page. */}
@@ -975,15 +974,15 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
             <ClassCardDisplay
               slot={activeSlot}
               isClash={false}
-              heightColor={HEIGHT_COLORS[activeSlot.class.height] ?? 'border-l-slate-300'}
             />
           </div>
         )}
         {activeLunchBreak && (
           <div className="w-56 shadow-lg rotate-1 opacity-95">
-            <div className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 select-none">
-              <span className="text-xs">☀️</span>
-              <span className="text-xs font-medium text-amber-700 dark:text-amber-400 flex-1">Lunch break</span>
+            {/* The same slip as the lunch break on the board (RingColumn.tsx). */}
+            <div className="flex items-center gap-2 px-2 py-1.5 rounded-md bg-card border-2 border-dashed border-muted-foreground select-none">
+              <Coffee aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" strokeWidth={2.4} />
+              <span className="text-xs font-bold text-foreground flex-1">Lunch break</span>
             </div>
           </div>
         )}

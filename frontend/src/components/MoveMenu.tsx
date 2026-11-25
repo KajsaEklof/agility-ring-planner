@@ -67,13 +67,18 @@ interface Props {
  *
  * `className` is for the caller's placement, e.g. `ml-auto` to push it to the
  * right-hand end of a row.
+ *
+ * `leading-none` sets the line height to the text itself, so the chip is 16px
+ * tall: the same height as a 12px line of card text, so it can sit in a card's
+ * row without making the row taller. Exported so a card can place the chip
+ * inside its own rows, where it never covers the card's text.
  */
-function MoveChip({ className = '' }: { className?: string }) {
+export function MoveChip({ className = '' }: { className?: string }) {
   return (
     <span
       aria-hidden="true"
       className={[
-        'pointer-events-none inline-flex shrink-0 items-center gap-0.5 rounded border-2 border-foreground/70 bg-background/80 px-1 text-xs font-medium text-foreground',
+        'pointer-events-none inline-flex shrink-0 items-center gap-0.5 rounded border-2 border-foreground/70 bg-background/80 px-1 text-xs leading-none font-medium text-foreground',
         className,
       ].join(' ')}
     >

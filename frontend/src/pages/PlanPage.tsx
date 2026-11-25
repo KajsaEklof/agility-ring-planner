@@ -12,7 +12,9 @@ import { ToolbarSlotProvider } from '@/lib/ToolbarSlot'
 import type { ShowPlan, DayPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import { shortDayLabel } from '../lib/dayLabel'
+import { displayShowName } from '../lib/showName'
 import AppMenu from '../components/AppMenu'
+import Wordmark from '../components/Wordmark'
 import ClashTag from '../components/ClashTag'
 import DayPlanView from '../components/DayPlanView'
 import SettingsDrawer from '../components/SettingsDrawer'
@@ -21,7 +23,7 @@ interface Props {
   plan: ShowPlan
   onPlanChange: (plan: ShowPlan) => void
   savedPlanId: string | null
-  onSaved: (id: string) => void
+  onSaved: (id: string, savedPlan: ShowPlan) => void
 }
 
 /**
@@ -33,7 +35,9 @@ interface Props {
  * - `onPlanChange`: called with the whole updated show after any edit.
  * - `savedPlanId`: the plan's id in the organiser's account, or null if it has
  *   never been saved.
- * - `onSaved`: called with the new id after the first save.
+ * - `onSaved`: called after every successful save with the plan's id and the
+ *   exact plan object that was saved, so the app can tell whether anything
+ *   has changed since (see `markSaved` in PlanContext.tsx).
  *
  * It owns saving and exporting (both need a real account) and the show
  * settings drawer; each day board owns its own moves and clash navigation.
@@ -68,7 +72,7 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   // opens the pro-gate dialog instead of a toast.
   const persistPlan = async (type: 'save' | 'export'): Promise<string | null> => {
     const body = JSON.stringify({
-      showName: plan.showName || 'Untitled plan',
+      showName: displayShowName(plan.showName),
       agilityPlazaId: plan.identifier,
       plan,
     })
@@ -87,16 +91,26 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
 
     const json = await res.json()
     if (json.code === 'upgrade_required') {
+      // Free accounts can export, but only their one saved plan, and export
+      // saves this plan first. So the rejection means a different plan is
+      // already saved; say that and how to get past it, rather than implying
+      // that free accounts cannot export at all.
       if (type === 'export') {
-        showProGate("Free accounts can't export plans. Join the beta to unlock exports.")
+        showProGate(
+          'Exporting saves this plan first, and a free account holds one saved plan. ' +
+          'Delete your other plan under Saved Plans in the Menu, then export again.',
+        )
         return null
       }
       showProGate(json.error)
       return null
     }
     if (!json.success) throw new Error(json.error)
-    if (!savedPlanId) onSaved(json.id)
-    return savedPlanId ?? json.id
+    // A first save (POST) returns the new id; later saves (PATCH) keep the one
+    // we already have. `plan` here is the object captured when the save began.
+    const id: string = savedPlanId ?? json.id
+    onSaved(id, plan)
+    return id
   }
 
   // Export goes through the saved plan: save first, then download the XLSX
@@ -146,8 +160,10 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   // Both save and export require a real (non-anonymous) account.
   // requireAccount opens the upgrade modal for anonymous users and fires the
   // action automatically once the identity is linked.
-  const exportPlan = () => requireAccount(doExport)
-  const savePlan = () => requireAccount(doSave)
+  // The second argument tells the dialog which action it is interrupting, so
+  // it can explain that action (see UpgradeModal's COPY).
+  const exportPlan = () => requireAccount(doExport, 'export')
+  const savePlan = () => requireAccount(doSave, 'save')
 
   const hasDays = plan.dayPlans.length > 0
 
@@ -242,7 +258,8 @@ interface PlanToolbarProps {
  * height as possible.
  *
  * Row 1, about the plan as a whole:
- * - Left: the app's mark and name (a link back to the home page), the Beta
+ * - Left: the wordmark (the drawn jump wing and the app's name, a link back to
+ *   the home page), the Beta
  *   badge, then the show's name and its Agility Plaza ID. The name truncates
  *   with "…" on a narrow window and shows in full in a tooltip.
  * - Right: Show settings, Save, Export (Export last because it is where the
@@ -266,27 +283,22 @@ function PlanToolbar({
   onExport,
   exporting,
 }: PlanToolbarProps) {
-  const { plan: accountPlan } = useAuth()
-  // `import.meta.env.BASE_URL` is the address the app is served under ("/app/"),
-  // so this resolves to "/app/favicon.svg", the same mark as the browser tab.
-  const markSrc = `${import.meta.env.BASE_URL}favicon.svg`
+  // `plan: accountPlan` renames the context's `plan` (the account tier, e.g.
+  // 'beta') so it doesn't collide with this component's `plan` prop (the
+  // show). `user.is_anonymous` is true before the visitor has an account.
+  const { plan: accountPlan, user } = useAuth()
 
   return (
-    <header className="z-30 flex shrink-0 flex-col border-b bg-background">
+    // The title strip of the plan sheet: a panel closed by a 3px ink rule, as
+    // on the landing page and the other pages' navigation bar.
+    <header className="z-30 flex shrink-0 flex-col border-b-[3px] border-foreground bg-card">
       {/* Row 1: what this is (app, show) on the left; what you do with the
           whole plan (settings, save, export, menu) on the right. */}
-      <div className="flex items-center gap-3 px-4 pt-2">
-        <a
-          href="/"
-          className="flex shrink-0 items-center gap-2 rounded-sm text-sm font-semibold tracking-tight transition-colors hover:text-foreground/80"
-        >
-          <img src={markSrc} alt="" className="size-6" />
-          {/* The wordmark gives way to the mark alone below 1024px (`lg:`);
-              the link keeps its name for screen readers either way. */}
-          <span className="sr-only lg:not-sr-only">Agility Ring Planner</span>
-        </a>
+      <div className="flex items-center gap-3 px-4 pt-2.5">
+        {/* The wordmark gives way to the jump-wing mark alone below 1024px. */}
+        <Wordmark collapse />
         {accountPlan === 'beta' && (
-          <Badge variant="secondary" className="shrink-0 uppercase tracking-wide">Beta</Badge>
+          <Badge variant="outline" className="shrink-0 uppercase tracking-wider">Beta</Badge>
         )}
 
         <Separator orientation="vertical" className="h-5" />
@@ -297,12 +309,12 @@ function PlanToolbar({
           <Tooltip>
             <TooltipTrigger
               render={
-                <h1 className="truncate text-base font-semibold tracking-tight" tabIndex={-1}>
-                  {plan.showName}
+                <h1 className="truncate font-display text-lg leading-tight font-extrabold" tabIndex={-1}>
+                  {displayShowName(plan.showName)}
                 </h1>
               }
             />
-            <TooltipContent side="bottom">{plan.showName}</TooltipContent>
+            <TooltipContent side="bottom">{displayShowName(plan.showName)}</TooltipContent>
           </Tooltip>
           {plan.identifier && (
             <span className="hidden whitespace-nowrap text-xs text-muted-foreground md:inline">
@@ -322,10 +334,26 @@ function PlanToolbar({
           </Button>
           {/* `min-w` stops the button changing width when its label swaps to
               "Exporting…", which would shift the Menu button under the pointer. */}
-          <Button variant="outline" onClick={onExport} disabled={exporting} className="ml-1 min-w-[7.5rem]">
-            <Download aria-hidden="true" />
-            {exporting ? 'Exporting…' : 'Export'}
-          </Button>
+          {/* The tooltip says, before the click, what Export produces and,
+              for a visitor without an account, that it will ask for a free
+              one, so the sign-up dialog is not a surprise. It renders the
+              Button as its trigger (`render`), so there is one focusable
+              element, not a wrapper around the button. */}
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button variant="outline" onClick={onExport} disabled={exporting} className="ml-1 min-w-[7.5rem]">
+                  <Download aria-hidden="true" />
+                  {exporting ? 'Exporting…' : 'Export'}
+                </Button>
+              }
+            />
+            <TooltipContent side="bottom">
+              {user?.is_anonymous
+                ? 'Download the XLSX for Agility Plaza. Needs a free account; you’ll be asked to create one.'
+                : 'Download the XLSX to upload back to Agility Plaza.'}
+            </TooltipContent>
+          </Tooltip>
           <Separator orientation="vertical" className="mx-1 h-6" />
           <AppMenu />
         </div>

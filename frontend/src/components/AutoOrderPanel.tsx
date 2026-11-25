@@ -30,6 +30,13 @@ const PRESETS: OrderingPreset[] = ['fewestClashes', 'leanClashes', 'balanced', '
 /** The tuned default. If it is dropped as a duplicate or beaten, whatever replaced it is selected. */
 const DEFAULT_PRESET: OrderingPreset = 'balanced'
 
+// What the beta dialog says when a visitor without beta access tries to apply
+// an auto-order. It leads with "free for beta members", the same words as the
+// landing page, rather than naming a paid tier: during the beta nothing is
+// paid for. The dialog's own title and text say it is free and how to join,
+// so this line only names what was blocked.
+const AUTO_ORDER_GATE_MESSAGE = 'Applying an auto-order needs beta access.'
+
 interface PlanOption {
   /** The weighting that produced this plan; other weightings that produced the same plan are folded in. */
   presets: OrderingPreset[]
@@ -102,7 +109,7 @@ export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Pr
 
   function applyAll() {
     if (changedRings.some((r) => !r.after)) {
-      showProGate('Auto-ordering is a Pro feature. Join the beta to apply it.')
+      showProGate(AUTO_ORDER_GATE_MESSAGE)
       return
     }
     let rings = day.rings
@@ -220,7 +227,7 @@ export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Pr
                   .map((r) => (
                     <p
                       key={r.ringNumber}
-                      className="text-xs text-amber-700 dark:text-amber-500 flex items-start gap-1.5"
+                      className="text-xs text-foreground flex items-start gap-1.5"
                     >
                       <TriangleAlert size={13} className="mt-0.5 shrink-0" />
                       <span>
@@ -252,14 +259,14 @@ export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Pr
               {locked && (
                 <div className="rounded-lg border border-dashed p-3 flex flex-col gap-2">
                   <p className="text-sm flex items-center gap-2 font-medium">
-                    <Lock size={14} /> Applying the new order needs Pro
+                    <Lock size={14} /> Applying the new order is for beta members
                   </p>
                   <p className="text-sm text-muted-foreground">
                     The numbers above are real — that is what this plan would become.
                   </p>
                   <Button
                     size="sm"
-                    onClick={() => showProGate('Auto-ordering is a Pro feature. Join the beta to apply it.')}
+                    onClick={() => showProGate(AUTO_ORDER_GATE_MESSAGE)}
                   >
                     Join the beta
                   </Button>
