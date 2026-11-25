@@ -10,9 +10,10 @@ import type { Session, User } from '@supabase/supabase-js'
 import { useNavigate } from 'react-router-dom'
 import { toast } from 'sonner'
 import { supabase } from './supabase'
-import { hasAuthRedirectParams, isAuthCallbackPath } from './authRedirect'
+import { emailLinkType, hasAuthRedirectParams, isAuthCallbackPath, landedWithSession, landingLinkError } from './authRedirect'
 import UpgradeModal, { type AccountReason } from '@/components/UpgradeModal'
-import LoginModal from '@/components/LoginModal'
+import LoginModal, { type LoginMode } from '@/components/LoginModal'
+import { readPasswordSetup, writePasswordSetup, type PasswordSetupReason } from './passwordSetup'
 import ProGateModal from '@/components/ProGateModal'
 
 type AuthContextType = {
@@ -34,7 +35,20 @@ type AuthContextType = {
   // general. Leave it out when the visitor asked for an account directly
   // (the "Create account" buttons).
   requireAccount: (onSuccess: () => void, reason?: AccountReason) => void
-  showLogin: () => void
+  // Opens the log-in dialog. `mode` picks the form it opens on: 'login'
+  // (the default) or 'forgot', the "reset your password" form.
+  showLogin: (mode?: LoginMode) => void
+  // Set while this tab was signed in by an email link and the user still has
+  // to choose a password: 'recovery' after a "reset your password" link,
+  // 'invite' after accepting an invitation; null otherwise. The account page
+  // then asks only for the new password instead of the current one (see
+  // passwordSetup.ts).
+  passwordSetup: PasswordSetupReason | null
+  // Marks this tab as needing a password, e.g. startPasswordSetup('invite')
+  // once an invite link has signed the user in.
+  startPasswordSetup: (reason: PasswordSetupReason) => void
+  // Call once the password has been saved, to clear passwordSetup.
+  finishPasswordSetup: () => void
   // Opens the pro-gate dialog, typically with the upgrade_required error
   // message returned by the API.
   showProGate: (message?: string) => void
@@ -52,9 +66,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // visitor opened it themselves. Picks the dialog's title and explanation.
   const [upgradeReason, setUpgradeReason] = useState<AccountReason | undefined>(undefined)
   const [loginModalOpen, setLoginModalOpen] = useState(false)
+  // Which form the log-in dialog opens on, e.g. 'forgot'.
+  const [loginMode, setLoginMode] = useState<LoginMode>('login')
+  // Starts from sessionStorage so a reload of the account page mid-reset
+  // keeps asking only for the new password. `useState(fn)` calls fn once, on
+  // the first render.
+  const [passwordSetup, setPasswordSetup] = useState(readPasswordSetup)
   const [proGateMessage, setProGateMessage] = useState<string | null>(null)
   const [proGateOpen, setProGateOpen] = useState(false)
   const pendingCallback = useRef<(() => void) | null>(null)
+  // Set once the email link this page was opened from has been acted on, so
+  // later sign-ins in the same page load (e.g. the account page checking the
+  // current password) are not mistaken for it.
+  const landingHandled = useRef(false)
 
   const plan = (user?.app_metadata?.plan as string | undefined) ?? null
   const isPro = plan === 'beta' || plan === 'pro'
@@ -64,11 +88,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     // A confirmation link is landing on this page load. AuthCallback owns the
     // URL and will produce the session; minting an anonymous one here would
-    // race the token exchange and could win it.
-    const authRedirectLanding = hasAuthRedirectParams()
+    // race the token exchange and could win it. A link that came back with an
+    // error carries no session, so there is nothing to race and the visitor
+    // still needs an anonymous session.
+    const linkError = landingLinkError()
+    const authRedirectLanding = hasAuthRedirectParams() && !linkError
 
     supabase.auth.getSession().then(({ data: { session } }) => {
       if (cancelled) return
+
+      // An email link that failed (expired, or already used) and landed on a
+      // normal page rather than /auth/callback, which shows its own error.
+      // Say what happened, offer a fresh link, and clear the error from the
+      // address bar so a reload does not show it again.
+      if (linkError && !isAuthCallbackPath()) {
+        landingHandled.current = true
+        toast.error(`${linkError.description}.`, {
+          description: 'Email links work once and expire. You can ask for a password reset link instead.',
+          duration: Infinity,
+          closeButton: true,
+          // Opens the log-in dialog on its reset form (what showLogin('forgot')
+          // does; showLogin itself is declared further down).
+          action: {
+            label: 'Send reset link',
+            onClick: () => {
+              setLoginMode('forgot')
+              setLoginModalOpen(true)
+            },
+          },
+        })
+        window.history.replaceState(null, '', window.location.pathname + window.location.search)
+      }
+
       console.log('Initial session', session)
       if (session) {
         setSession(session)
@@ -101,15 +152,57 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(session)
       setUser(session?.user ?? null)
 
-      // Email confirmation redirect: Supabase fires SIGNED_IN and appends auth
-      // tokens to the URL. Explicit password sign-ins don't touch the URL, so
-      // this check avoids showing the toast on normal sign-ins from LoginPage.
-      // On /auth/callback the page itself toasts and decides where to send the
-      // user (honouring ?next), so stay out of its way.
+      // Supabase fires PASSWORD_RECOVERY instead of SIGNED_IN when the session
+      // came from a "reset your password" link. Remember it for this tab until
+      // the new password is saved. Signing out ends the reset too. (Invite
+      // links fire a plain SIGNED_IN; they are handled below and in
+      // AuthCallback.)
+      if (event === 'PASSWORD_RECOVERY') {
+        writePasswordSetup('recovery')
+        setPasswordSetup('recovery')
+      }
+      if (event === 'SIGNED_OUT') {
+        writePasswordSetup(null)
+        setPasswordSetup(null)
+      }
+
+      // An email link that signed the user in on a normal page rather than on
+      // /auth/callback (which toasts and decides where to go itself). Links
+      // land here when their email template uses Supabase's default link,
+      // which goes to the project's Site URL. By the time this event fires
+      // the client has already wiped the tokens from the address bar, so the
+      // copies captured at load (authRedirect.ts) are what tell us it was a
+      // link. `landingHandled` makes this happen once per page load.
+      const fromEmailLink =
+        (event === 'SIGNED_IN' || event === 'PASSWORD_RECOVERY') &&
+        !!session?.user &&
+        !session.user.is_anonymous &&
+        !isAuthCallbackPath() &&
+        !landingHandled.current &&
+        landedWithSession()
+      if (fromEmailLink) {
+        landingHandled.current = true
+        const linkType = emailLinkType(new URLSearchParams(window.location.search))
+        // Invited accounts have no password yet, and a reset link means the
+        // old one is forgotten: either way, send them to choose one.
+        if (linkType === 'invite' || linkType === 'recovery') {
+          writePasswordSetup(linkType)
+          setPasswordSetup(linkType)
+          toast.success(
+            linkType === 'invite'
+              ? 'Welcome! Set a password for your account.'
+              : 'You are signed in. Choose a new password.',
+          )
+          navigate('/account-settings')
+          return
+        }
+      }
+
+      // Email confirmation redirect: the sign-up confirmation link signed the
+      // user in. Explicit password sign-ins are not from a link, so this
+      // avoids showing the toast on normal sign-ins.
       if (event === 'SIGNED_IN' && session?.user && !session.user.is_anonymous && !isAuthCallbackPath()) {
-        const isAuthRedirect =
-          window.location.hash.includes('access_token') ||
-          new URLSearchParams(window.location.search).has('code')
+        const isAuthRedirect = fromEmailLink
         if (isAuthRedirect) {
           // Clear the persistent "check your email" toast from UpgradeModal now
           // that the wait it describes is over. No-op if it was never shown.
@@ -196,7 +289,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUpgradeModalOpen(true)
   }
 
-  const showLogin = () => setLoginModalOpen(true)
+  const showLogin = (mode: LoginMode = 'login') => {
+    setLoginMode(mode)
+    setLoginModalOpen(true)
+  }
+
+  const startPasswordSetup = (reason: PasswordSetupReason) => {
+    writePasswordSetup(reason)
+    setPasswordSetup(reason)
+  }
+
+  const finishPasswordSetup = () => {
+    writePasswordSetup(null)
+    setPasswordSetup(null)
+  }
 
   const showProGate = (message?: string) => {
     setProGateMessage(message ?? null)
@@ -205,7 +311,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ session, user, loading, plan, isPro, signIn, signOut, requireAccount, showLogin, showProGate }}
+      value={{ session, user, loading, plan, isPro, signIn, signOut, requireAccount, showLogin, showProGate, passwordSetup, startPasswordSetup, finishPasswordSetup }}
     >
       {children}
       <UpgradeModal
@@ -216,6 +322,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       />
       <LoginModal
         open={loginModalOpen}
+        initialMode={loginMode}
         onClose={() => setLoginModalOpen(false)}
         onShowSignUp={() => { setLoginModalOpen(false); setUpgradeReason(undefined); setUpgradeModalOpen(true) }}
       />

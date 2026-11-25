@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { useQueryClient } from '@tanstack/react-query'
-import { LogOut, MessageCircleQuestionMark } from 'lucide-react'
+import { CircleUserRound, LogOut, MessageCircleQuestionMark } from 'lucide-react'
 import ThemeSwitch from './ThemeSwitch'
 import Wordmark from './Wordmark'
 
@@ -30,7 +30,8 @@ const linkClass = ({ isActive }: { isActive: boolean }) =>
  * toolbar, see `PlanToolbar` in PlanPage.tsx). It is the landing page's title
  * strip: a panel across the top of the sheet, closed by a 3px ink rule, with
  * the wordmark on the left, the app's pages beside it, and the account
- * actions and the dark mode switch on the right.
+ * actions and the dark mode switch on the right. A signed-in organiser also
+ * gets an "Account" link to /account-settings (email, plan, change password).
  *
  * The account actions keep the One Zone Rule: no yellow up here, because the
  * page below always has its own primary action. "Create account" is the
@@ -82,7 +83,7 @@ export default function NavBar() {
         <div className="ml-auto flex items-center gap-2">
           {isAnon ? (
             <>
-              <Button variant="ghost" onClick={showLogin}>
+              <Button variant="ghost" onClick={() => showLogin()}>
                 Log in
               </Button>
               {/* `requireAccount` opens the create-account dialog; the empty
@@ -92,19 +93,27 @@ export default function NavBar() {
               </Button>
             </>
           ) : (
-            <Button
-              variant="outline"
-              onClick={() => {
-                // Clear the cached list of saved plans so the next person on
-                // this browser cannot see them.
-                queryClient.removeQueries({ queryKey: ['plans'] })
-                signOut()
-                navigate('/')
-              }}
-            >
-              <LogOut aria-hidden="true" />
-              Log out
-            </Button>
+            <>
+              {/* Only signed-in organisers have an account page; anonymous
+                  visitors would be sent straight back from it. */}
+              <NavLink to="/account-settings" className={(s) => cn(linkClass(s), 'mr-2')}>
+                <CircleUserRound aria-hidden="true" className="size-4" strokeWidth={2.4} />
+                Account
+              </NavLink>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  // Clear the cached list of saved plans so the next person on
+                  // this browser cannot see them.
+                  queryClient.removeQueries({ queryKey: ['plans'] })
+                  signOut()
+                  navigate('/')
+                }}
+              >
+                <LogOut aria-hidden="true" />
+                Log out
+              </Button>
+            </>
           )}
           <ThemeSwitch />
         </div>
