@@ -37,3 +37,24 @@ go.work.sum
 .idea/
 .vscode/
 *.swp
+
+# env files at any depth. Only frontend/.env.production is committed: it holds
+# the publishable Supabase URL and anon key, which end up in the public bundle.
+.env.*
+!.env.example
+!frontend/.env.production
+
+# Claude Code per-user settings (permissions you granted locally)
+.claude/settings.local.json
+
+# Impeccable design-tool runtime state; the shared config and design files stay tracked
+**/.impeccable/config.local.json
+**/.impeccable/hook.*.json
+.impeccable/live/*
+!.impeccable/live/config.json
+.impeccable-live.json
+.impeccable-live/
+
+# ring plans downloaded from the app while testing (real exhibitor and judge data)
+ring-plan*.xlsx
+!landing/downloads/sample-ring-plan.xlsx
