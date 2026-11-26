@@ -3,6 +3,7 @@ package schedule
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"testing"
 )
 
@@ -182,6 +183,13 @@ func TestWriteParityFixture(t *testing.T) {
 	data, err := json.MarshalIndent(map[string]any{"cases": cases, "clashes": clashes}, "", "  ")
 	if err != nil {
 		t.Fatalf("marshal: %v", err)
+	}
+	// testdata/ is gitignored, so a fresh clone does not have it. MkdirAll
+	// creates the folder (and any missing parents) and does nothing if it
+	// already exists. 0o755 is the Unix permission: owner can read, write and
+	// enter it; everyone else can read and enter it.
+	if err := os.MkdirAll(filepath.Dir(parityFixturePath), 0o755); err != nil {
+		t.Fatalf("mkdir: %v", err)
 	}
 	if err := os.WriteFile(parityFixturePath, append(data, '\n'), 0o644); err != nil {
 		t.Fatalf("write: %v", err)
