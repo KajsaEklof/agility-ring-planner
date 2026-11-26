@@ -76,8 +76,3 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full workflow: environment
 setup, where Supabase config lives (Fly secrets, `.env`, `frontend/.env.production`),
 and how dev vs prod databases are kept separate.
 
-## Further reading
-
-- [GLOSSARY.md](GLOSSARY.md) — agility and ring-planning terms used in the code
-- [docs/adr/](docs/adr/) — architecture decision records
-- [PRODUCT.md](PRODUCT.md) and [DESIGN.md](DESIGN.md) — product scope and design system
