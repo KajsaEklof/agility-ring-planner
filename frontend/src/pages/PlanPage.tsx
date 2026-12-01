@@ -8,8 +8,9 @@ import { Separator } from '@/components/ui/separator'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { authFetch } from '@/lib/api'
 import { useAuth } from '@/lib/AuthContext'
+import { useCurrentPlan } from '@/lib/PlanContext'
 import { ToolbarSlotProvider } from '@/lib/ToolbarSlot'
-import type { ShowPlan, DayPlan, TimingConfig } from '../types'
+import type { ShowPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import { shortDayLabel } from '../lib/dayLabel'
 import { displayShowName } from '../lib/showName'
@@ -32,7 +33,10 @@ interface Props {
  *
  * Inputs:
  * - `plan`: the imported show, e.g. a two-day show with four rings each.
- * - `onPlanChange`: called with the whole updated show after any edit.
+ * - `onPlanChange`: called with the whole updated show after a show-wide
+ *   change (new timing settings). Edits made on a day's board go through
+ *   PlanContext's `editDay` instead, so they are recorded in that day's
+ *   history.
  * - `savedPlanId`: the plan's id in the organiser's account, or null if it has
  *   never been saved.
  * - `onSaved`: called after every successful save with the plan's id and the
@@ -52,11 +56,10 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   // the slot as soon as it exists (see ToolbarSlot.tsx).
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null)
 
-  const updateDay = (index: number, day: DayPlan) => {
-    const dayPlans = [...plan.dayPlans]
-    dayPlans[index] = day
-    onPlanChange({ ...plan, dayPlans })
-  }
+  // Board edits and their undo history (see PlanContext.tsx). Each day board
+  // gets its own day's history and the means to record in it and move
+  // through it.
+  const { editDay, historyFor, goToHistory } = useCurrentPlan()
 
   const updateTiming = (timing: TimingConfig) => {
     onPlanChange({
@@ -211,7 +214,9 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
                 <DayPlanView
                   day={day}
                   timing={plan.timing}
-                  onDayChange={(updated) => updateDay(i, updated)}
+                  onDayChange={(updated, description) => editDay(i, updated, description)}
+                  history={historyFor(day.date)}
+                  onGoToHistory={(position) => goToHistory(i, position)}
                 />
               </TabsContent>
             ))

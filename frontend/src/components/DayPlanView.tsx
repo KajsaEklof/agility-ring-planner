@@ -1,6 +1,6 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
+import { useState, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { CircleCheck, Coffee, PanelBottom, PanelRight, PlusCircle, Sparkles } from 'lucide-react'
+import { CircleCheck, Coffee, History, PanelBottom, PanelRight, PlusCircle, Redo2, Sparkles, Undo2 } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -35,9 +35,11 @@ import {
 import { ClassCardDisplay } from './ClassCard'
 import ClashTag from './ClashTag'
 import ClashList from './ClashList'
+import HistoryList from './HistoryList'
 import type { MoveAction, MoveTargetRing } from './MoveMenu'
 import { clashCountText, clashDetails, clashPairSentence, type ClashDetail } from '../lib/clashes'
 import { classLabel } from '../lib/classLabel'
+import { describeClassMove, locateClass, type DayHistory, type EditDescription } from '../lib/history'
 import RingColumn from './RingColumn'
 import { HeightKey } from './HeightTag'
 import UnassignedColumn from './UnassignedColumn'
@@ -46,11 +48,30 @@ import AutoOrderPanel from './AutoOrderPanel'
 import TimeAxis from './TimeAxis'
 import { ToolbarPortal } from '../lib/ToolbarSlot'
 
+/**
+ * - `day`: the show day this board edits.
+ * - `timing`: the show's timing settings, used to work out clock times.
+ * - `onDayChange(day, description)`: called after every edit with the edited
+ *   day and how to describe the edit in the History list, e.g.
+ *   { title: "Ring 3 deleted", detail: "5 classes moved to Unassigned" }.
+ *   The parent records it in this day's history.
+ * - `history`: this day's edit history (see DayHistory in lib/history.ts).
+ * - `onGoToHistory(position)`: move the history cursor, undoing or redoing
+ *   edits; the parent then hands back the restored day as `day`.
+ */
 interface Props {
   day: DayPlan
   timing: TimingConfig
-  onDayChange: (day: DayPlan) => void
+  onDayChange: (day: DayPlan, description: EditDescription) => void
+  history: DayHistory
+  onGoToHistory: (position: number) => void
 }
+
+// True on Apple devices, where the undo shortcut is ⌘Z rather than Ctrl+Z.
+// Only used to word tooltips; the shortcut itself accepts either key.
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.userAgent)
+const UNDO_KEYS = IS_MAC ? '⌘Z' : 'Ctrl+Z'
+const REDO_KEYS = IS_MAC ? '⇧⌘Z' : 'Ctrl+Y'
 
 // ---- helpers ----------------------------------------------------------------
 
@@ -249,7 +270,7 @@ const SCAN_DWELL_MS = 400
 
 // ---- component --------------------------------------------------------------
 
-export default function DayPlanView({ day, timing, onDayChange }: Props) {
+export default function DayPlanView({ day, timing, onDayChange, history, onGoToHistory }: Props) {
   const [currentDay, setCurrentDay] = useState(day)
   const [activeId, setActiveId] = useState<number | null>(null)
   const [activeSlot, setActiveSlot] = useState<ClassSlot | null>(null)
@@ -270,6 +291,19 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   // toast appeared, by which time the closure's captured day is long stale.
   const dayRef = useRef(currentDay)
   useEffect(() => { dayRef.current = currentDay }, [currentDay])
+  // The same for the history, so a toast's Undo moves the cursor from where
+  // it is now, not from where it was when the toast appeared.
+  const historyRef = useRef(history)
+  useEffect(() => { historyRef.current = history }, [history])
+
+  /**
+   * Put an edited day on this board and hand it to the parent, which records
+   * it in the day's history under `description`. Every edit goes through here.
+   */
+  function commit(next: DayPlan, description: EditDescription) {
+    setCurrentDay(next)
+    onDayChange(next, description)
+  }
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -386,6 +420,82 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     setClashCursor(i + 1)
   }
 
+  // ---- undo, redo and the history list ---------------------------------------
+
+  // Which side panel is open beside the board: the clash list, the history
+  // list, or neither. One at a time, as they share the same place.
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const historyToggleRef = useRef<HTMLButtonElement>(null)
+  const dragging = activeId !== null || activeLunchBreak
+
+  // The latest applied edit (what Undo would take back) and the earliest
+  // undone one (what Redo would bring back), or undefined if there is none.
+  const undoEntry = history.applied > 0 ? history.entries[history.applied - 1] : undefined
+  const redoEntry = history.entries[history.applied]
+
+  /**
+   * Move this day's history to `position` (see dayAtPosition in history.ts)
+   * and say what happened in a toast, e.g. "Undone: #12 Lge Agility G3–5"
+   * with "Ring 1, position 3 to Ring 2, position 1" beneath, or "Undone 3
+   * edits" for a jump. The toast has a fixed id, so a run of undos replaces
+   * one toast rather than stacking several. Ignored mid-drag, when the board
+   * is not showing the committed day.
+   */
+  function goToHistory(position: number) {
+    const { entries, applied } = historyRef.current
+    if (dragging || position < 0 || position > entries.length || position === applied) return
+    const undoing = position < applied
+    const count = Math.abs(position - applied)
+    const entry = undoing ? entries[position] : entries[position - 1]
+    const verb = undoing ? 'Undone' : 'Redone'
+    onGoToHistory(position)
+    toast(count === 1 ? `${verb}: ${entry.title}` : `${verb} ${count} edits`, {
+      id: 'board-history',
+      description: count === 1 ? entry.detail : undefined,
+      duration: 4000,
+    })
+  }
+
+  function undo() { goToHistory(historyRef.current.applied - 1) }
+  function redo() { goToHistory(historyRef.current.applied + 1) }
+
+  /**
+   * The Undo button on a toast shown straight after an edit. It undoes through
+   * the shared history, and only while that edit is still the latest one: if
+   * the board has changed since, undoing now would take back a different edit.
+   * `after` is the day the edit produced.
+   */
+  function undoFromToast(after: DayPlan) {
+    if (dayRef.current !== after) {
+      toast('Cannot undo from here: the plan has changed since. Use History to step back.')
+      return
+    }
+    undo()
+  }
+
+  // Keyboard shortcuts: ⌘Z / Ctrl+Z undoes, ⇧⌘Z / Ctrl+Shift+Z / Ctrl+Y redoes.
+  // They are left to the browser while typing in a field (where they undo the
+  // typing) and inside a dialog such as Edit ring or Auto-order (which has its
+  // own Undo). `useEffectEvent` makes a handler that always sees this render's
+  // values, so the listener below is added once rather than on every render.
+  const onShortcut = useEffectEvent((e: KeyboardEvent) => {
+    if (!(e.metaKey || e.ctrlKey) || e.altKey) return
+    const key = e.key.toLowerCase()
+    const isUndo = key === 'z' && !e.shiftKey
+    const isRedo = (key === 'z' && e.shiftKey) || (key === 'y' && e.ctrlKey && !e.shiftKey)
+    if (!isUndo && !isRedo) return
+    const target = e.target instanceof Element ? e.target : null
+    if (target?.closest('input, textarea, select, [contenteditable="true"], [role="dialog"], [role="alertdialog"]')) return
+    e.preventDefault()
+    if (isUndo) undo()
+    else redo()
+  })
+  useEffect(() => {
+    const listener = (e: KeyboardEvent) => onShortcut(e)
+    window.addEventListener('keydown', listener)
+    return () => window.removeEventListener('keydown', listener)
+  }, [])
+
   // ---- moving a class without dragging (the Move menu) -----------------------
 
   // Every ring as a name and number, handed to each card's Move menu as the
@@ -417,7 +527,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
    *   ring (a drag lets you pick the spot; the menu says "at the end").
    * - A pinned class has its pin released, because a pin holds a clock time and
    *   the menu moves by position, not by time. The toast says so.
-   * - The toast offers Undo, valid only while nothing else has changed since.
+   * - The toast offers Undo (through the shared history), valid only while
+   *   nothing else has changed since.
    */
   function moveClass(classNumber: number, action: MoveAction) {
     const day = currentDay
@@ -456,8 +567,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       setPin(applyMove(day, classNumber, fromId, toId, index), classNumber, undefined),
       timing,
     )
-    setCurrentDay(updated)
-    onDayChange(updated)
+    commit(updated, describeClassMove(day, updated, classNumber))
     // They have found a way to move a class, so the hint has done its job.
     // dismissMoveHint()
 
@@ -474,19 +584,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     toast(summary, {
       duration: 8000,
       description: wasPinned ? 'Its pinned start time was released.' : undefined,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          // Reverting to `day` would also throw away any later change, so only
-          // do it while the plan is still exactly as this move left it.
-          if (dayRef.current !== updated) {
-            toast('Cannot undo: the plan has changed since this move')
-            return
-          }
-          setCurrentDay(day)
-          onDayChange(day)
-        },
-      },
+      action: { label: 'Undo', onClick: () => undoFromToast(updated) },
     })
   }
 
@@ -612,9 +710,17 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
     if (!fromId || !target) return
 
     let next: DayPlan
+    let description: EditDescription
     if (isLunchId(activeIdStr)) {
       if (target.containerId !== fromId || target.mins === null) return
-      next = applyLunchMove(currentDay, ringNumFromLunchId(activeIdStr), target.mins, bounds.startMins)
+      const ringNum = ringNumFromLunchId(activeIdStr)
+      next = applyLunchMove(currentDay, ringNum, target.mins, bounds.startMins)
+      const ring = currentDay.rings.find(r => r.number === ringNum)
+      const lunchBefore = ring?.lunchBreakPosition
+      const lunchAfter = next.rings.find(r => r.number === ringNum)?.lunchBreakPosition
+      // Dropped where it already was: nothing to record.
+      if (lunchBefore !== undefined && lunchBefore === lunchAfter) return
+      description = { title: 'Lunch break moved', detail: ring?.name }
     } else {
       const activeNum = Number(event.active.id)
 
@@ -636,14 +742,27 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       // than releasing it back to sequence timing. It is still reordered to the
       // matching index, so array order stays consistent with clock order — the
       // gap calculation pairs each class with its array neighbour.
-      if (wasPinned && target.containerId.startsWith('ring-') && target.mins !== null) {
-        next = setPin(next, activeNum, formatMins(target.mins))
+      const pinnedAt = wasPinned && target.containerId.startsWith('ring-') && target.mins !== null
+        ? formatMins(target.mins)
+        : undefined
+      if (pinnedAt) next = setPin(next, activeNum, pinnedAt)
+
+      // Dropped back where it started (and, if pinned, at its old time):
+      // the board is unchanged, so there is nothing to record or undo.
+      const from = locateClass(currentDay, activeNum)
+      const to = locateClass(next, activeNum)
+      const samePlace = from && to && from.ringNumber === to.ringNumber && from.index === to.index
+      const oldPin = findActiveSlot(currentDay, activeNum)?.pinnedStart
+      if (samePlace && (!pinnedAt || pinnedAt === oldPin)) return
+
+      description = describeClassMove(currentDay, next, activeNum)
+      if (pinnedAt) {
+        description = { ...description, detail: `${description.detail ?? ''}, pinned at ${pinnedAt}` }
       }
     }
 
     const updated = recalculateDayPlan(next, timing)
-    setCurrentDay(updated)
-    onDayChange(updated)
+    commit(updated, description)
     // A completed drag also shows they know how to move a class.
     // dismissMoveHint()
   }
@@ -663,16 +782,24 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       { ...currentDay, rings: [...currentDay.rings, newRing] },
       timing,
     )
-    setCurrentDay(updated)
-    onDayChange(updated)
+    commit(updated, { title: `${newRing.name} added` })
     setEditingRing(newRing)
   }
 
-  function saveRing(updated: Ring) {
+  /**
+   * Replace one ring's settings (name, judge, start time, lunch break) and
+   * record the edit. `description` defaults to "<ring name> edited", as when
+   * saved from the Edit ring dialog. Returns the edited day, so a caller can
+   * offer an Undo for exactly that edit.
+   */
+  function saveRing(
+    updated: Ring,
+    description: EditDescription = { title: `${updated.name} edited` },
+  ): DayPlan {
     const rings = currentDay.rings.map(r => r.number === updated.number ? updated : r)
     const next = recalculateDayPlan({ ...currentDay, rings }, timing)
-    setCurrentDay(next)
-    onDayChange(next)
+    commit(next, description)
+    return next
   }
 
   /**
@@ -683,22 +810,24 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
   function togglePin(ringNumber: number, classNumber: number) {
     const ring = currentDay.rings.find(r => r.number === ringNumber)
     const slot = (ring?.slots ?? []).find(s => s.class.number === classNumber)
-    if (!slot) return
+    if (!ring || !slot) return
 
     const next = setPin(currentDay, classNumber, slot.pinnedStart ? undefined : slot.startTime)
     const updated = recalculateDayPlan(next, timing)
-    setCurrentDay(updated)
-    onDayChange(updated)
+    commit(updated, {
+      title: classLabel(slot.class),
+      detail: slot.pinnedStart ? `Pin released in ${ring.name}` : `Pinned at ${slot.startTime} in ${ring.name}`,
+    })
   }
 
   /**
    * Remove a ring from this day, returning its classes to Unassigned rather than
    * discarding them — a ring can hold most of a day's running, and there is no
-   * other way to get those classes back.
+   * other way to get those classes back. Undo (from the toast, the toolbar or
+   * History) restores the ring with its running order.
    */
   function deleteRing(ring: Ring) {
-    const index = currentDay.rings.findIndex(r => r.number === ring.number)
-    if (index === -1) return
+    if (!currentDay.rings.some(r => r.number === ring.number)) return
 
     const classes = (ring.slots ?? []).map(s => s.class)
     const next = recalculateDayPlan({
@@ -707,50 +836,26 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
       unassigned: [...(currentDay.unassigned ?? []), ...classes],
     }, timing)
 
-    setCurrentDay(next)
-    onDayChange(next)
+    const moved = classes.length > 0
+      ? `${classes.length} class${classes.length !== 1 ? 'es' : ''} moved to Unassigned`
+      : undefined
+    commit(next, { title: `${ring.name} deleted`, detail: moved })
 
     toast(`${ring.name} deleted`, {
       duration: 8000,
-      description: classes.length > 0
-        ? `${classes.length} class${classes.length !== 1 ? 'es' : ''} moved to Unassigned`
-        : undefined,
-      action: { label: 'Undo', onClick: () => restoreRing(ring, index) },
+      description: moved,
+      action: { label: 'Undo', onClick: () => undoFromToast(next) },
     })
   }
 
-  function restoreRing(ring: Ring, index: number) {
-    const day = dayRef.current
-
-    // Any of the ring's classes that have since been placed elsewhere stay where
-    // they are now, so undo can never duplicate a class into two rings.
-    const placed = new Set(
-      day.rings.flatMap(r => (r.slots ?? []).map(s => s.class.number)),
-    )
-    const slots = (ring.slots ?? []).filter(s => !placed.has(s.class.number))
-    const restoredNums = new Set(slots.map(s => s.class.number))
-
-    const rings = [...day.rings]
-    rings.splice(Math.min(index, rings.length), 0, { ...ring, slots })
-
-    const restored = recalculateDayPlan({
-      ...day,
-      rings,
-      unassigned: (day.unassigned ?? []).filter(c => !restoredNums.has(c.number)),
-    }, timing)
-
-    setCurrentDay(restored)
-    onDayChange(restored)
-  }
-
   function dismissLunch(ring: Ring) {
-    saveRing({ ...ring, lunchBreakEnabled: false, lunchBreakPosition: undefined })
+    const next = saveRing(
+      { ...ring, lunchBreakEnabled: false, lunchBreakPosition: undefined },
+      { title: 'Lunch break removed', detail: ring.name },
+    )
     toast('Lunch break removed', {
       duration: 5000,
-      action: {
-        label: 'Undo',
-        onClick: () => saveRing({ ...ring, lunchBreakEnabled: ring.lunchBreakEnabled ?? true }),
-      },
+      action: { label: 'Undo', onClick: () => undoFromToast(next) },
     })
   }
 
@@ -796,7 +901,10 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
                   <Button
                     ref={clashToggleRef}
                     variant="outline"
-                    onClick={() => setClashListOpen(open => !open)}
+                    onClick={() => {
+                      setClashListOpen(open => !open)
+                      setHistoryOpen(false)
+                    }}
                     aria-expanded={clashListOpen}
                     aria-controls={clashListOpen ? 'clash-list' : undefined}
                   >
@@ -832,6 +940,62 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
           <Sparkles aria-hidden="true" />
           Auto-order
         </Button>
+
+        {/* Undo, Redo and the list of edits on this day. Icon buttons to keep
+            the row short; each tooltip names the edit it would undo or redo
+            and the keyboard shortcut. `aria-label` gives a screen reader the
+            same words. */}
+        <div className="flex items-center gap-1">
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={undo}
+                  disabled={!undoEntry}
+                  aria-label={undoEntry ? `Undo ${undoEntry.title}` : 'Undo'}
+                >
+                  <Undo2 aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent>
+              {undoEntry ? `Undo: ${undoEntry.title}` : 'Nothing to undo'} ({UNDO_KEYS})
+            </TooltipContent>
+          </Tooltip>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Button
+                  variant="outline"
+                  size="icon"
+                  onClick={redo}
+                  disabled={!redoEntry}
+                  aria-label={redoEntry ? `Redo ${redoEntry.title}` : 'Redo'}
+                >
+                  <Redo2 aria-hidden="true" />
+                </Button>
+              }
+            />
+            <TooltipContent>
+              {redoEntry ? `Redo: ${redoEntry.title}` : 'Nothing to redo'} ({REDO_KEYS})
+            </TooltipContent>
+          </Tooltip>
+          <Button
+            ref={historyToggleRef}
+            variant="outline"
+            onClick={() => {
+              setHistoryOpen(open => !open)
+              setClashListOpen(false)
+            }}
+            aria-expanded={historyOpen}
+            aria-controls={historyOpen ? 'history-list' : undefined}
+          >
+            <History aria-hidden="true" />
+            History
+          </Button>
+        </div>
 
         {/* Ring, class and entry counts for the day: reference figures, so
             they sit at the far end of the row (`ml-auto`) and are left out
@@ -885,13 +1049,13 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         // Pressing is the start of a drag, not a scan — drop the line straight
         // away rather than waiting for dnd-kit's 6px activation threshold.
         onPointerDown={endScan}
-        // While the list floats over the board, cards scrolled into view (by
+        // While a list (clashes or history) floats over the board, cards scrolled into view (by
         // "Next clash" or a list row) stop 21rem short of the right edge, so
         // they land beside the drawer and not underneath it. `scroll-mr-*` is
         // "scroll margin right", used by `scrollIntoView`.
         className={[
           'min-h-0 min-w-0 flex-1 overflow-auto pb-4',
-          clashListOpen && details.length > 0
+          (clashListOpen && details.length > 0) || historyOpen
             ? '[&_[data-class-number]]:scroll-mr-[21rem] 2xl:[&_[data-class-number]]:scroll-mr-0'
             : '',
         ].join(' ')}
@@ -905,7 +1069,7 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
             <UnassignedColumn
               classes={currentDay.unassigned ?? []}
               dropIndex={dropTarget?.containerId === 'unassigned' ? dropTarget.index : null}
-              onClassesChange={unassigned => onDayChange({ ...currentDay, unassigned })}
+              onClassesChange={unassigned => commit({ ...currentDay, unassigned }, { title: 'Unassigned reordered' })}
               rings={moveTargets}
               onMoveClass={moveClass}
             />
@@ -965,6 +1129,18 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         />
       )}
 
+      {historyOpen && (
+        <HistoryList
+          id="history-list"
+          history={history}
+          onGoTo={goToHistory}
+          onClose={() => {
+            setHistoryOpen(false)
+            historyToggleRef.current?.focus()
+          }}
+        />
+      )}
+
       </div>
 
       {/* Drag overlay — follows the cursor */}
@@ -1002,7 +1178,8 @@ export default function DayPlanView({ day, timing, onDayChange }: Props) {
         onClose={() => setAutoOrderOpen(false)}
         day={currentDay}
         timing={timing}
-        onDayChange={next => { setCurrentDay(next); onDayChange(next) }}
+        onApply={next => commit(next, { title: 'Auto-order applied' })}
+        onUndo={undo}
       />}
 
     </DndContext>
