@@ -4,6 +4,7 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"log"
@@ -73,7 +74,35 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 
 	log.Printf("import: identifier=%q showName=%q lunchBreakMins=%d days=%d",
 		plan.Identifier, plan.ShowName, timing.LunchBreakMins, len(plan.DayPlans))
+	logUsage("schedule imported", "days=%d", len(plan.DayPlans))
 	writeJSON(w, map[string]any{"success": true, "plan": plan})
+}
+
+// usageMarker is the fixed text that starts every usage log line. It is
+// written in capitals with a star so it stands out when scrolling through
+// `fly logs`, and it never changes, so `fly logs | grep "★ USAGE"` finds
+// every usage event and nothing else.
+const usageMarker = "★★★ USAGE ★★★"
+
+// logUsage writes one line to the server log recording that someone used the
+// app, so the Fly.io logs show whether real people are using it.
+//
+// Inputs:
+//   - event: a short plain description of what happened, e.g. "schedule imported".
+//   - format and args: optional extra detail in the same style as fmt.Printf,
+//     e.g. format "days=%d" with args 3. "args ...any" is Go's variadic syntax:
+//     the caller can pass zero or more values of any type, and inside the
+//     function they arrive as a slice ([]any).
+//
+// Output: none returned; it prints a line such as
+// "2026/12/01 10:00:00 ★★★ USAGE ★★★ schedule imported | days=3".
+//
+// Keep the detail to counts and IDs, never names or file contents, because
+// Fly.io stores these logs.
+func logUsage(event, format string, args ...any) {
+	// args... spreads the slice back out into separate arguments, which is
+	// what fmt.Sprintf expects.
+	log.Printf("%s %s | %s", usageMarker, event, fmt.Sprintf(format, args...))
 }
 
 // importRetryMessage is shown when the upload itself failed on the way in

@@ -43,11 +43,22 @@ interface PlanOption {
   result: ReorderResult
 }
 
+/**
+ * - `onClose`: closes the panel.
+ * - `day`: the day as it stands on the board, solved against.
+ * - `timing`: the show's timing settings.
+ * - `onApply(day)`: puts the reordered day on the board, recorded as one edit
+ *   in the day's history (docs/adr/0007-board-edit-history.md).
+ * - `onUndo`: steps the day's history back one edit. While the panel is open
+ *   that edit is always the apply: the panel is modal, so nothing else can
+ *   edit the day in between.
+ */
 interface Props {
   onClose: () => void
   day: DayPlan
   timing: TimingConfig
-  onDayChange: (day: DayPlan) => void
+  onApply: (day: DayPlan) => void
+  onUndo: () => void
 }
 
 /**
@@ -60,17 +71,16 @@ interface Props {
  * accepting ring by ring walked the board through half-applied states that
  * could have more clashes than the plan it started from.
  */
-export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Props) {
+export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }: Props) {
   const { isPro, showProGate } = useAuth()
 
   // The weighting behind the option the manager clicked. Options are rebuilt
   // from the solve, so they are matched by weighting rather than identity.
   const [picked, setPicked] = useState<OrderingPreset>(DEFAULT_PRESET)
 
-  // The day as it stood before Apply all. Set means the proposal is on the
-  // board and Undo puts this back. Only valid while the panel is open: the sheet
-  // is modal, so nothing else can edit the day in between.
-  const [snapshot, setSnapshot] = useState<DayPlan | null>(null)
+  // Whether the proposal is on the board. Its Undo goes through the day's
+  // shared history (see `onUndo` in Props).
+  const [applied, setApplied] = useState(false)
 
   // One solve per weighting, in parallel — each takes ~0.1–0.25 s server-side.
   const solve = useMutation({
@@ -94,7 +104,6 @@ export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Pr
   const result: ReorderResult | null = selected?.result ?? null
   const locked = responses?.some((r) => r.locked) ?? false
   const loading = solve.isPending
-  const applied = snapshot !== null
 
   // Solve once, as the panel appears, against the board as it stood. Not keyed
   // on `day`, which changes when the proposal is applied — the options on screen
@@ -114,14 +123,14 @@ export default function AutoOrderPanel({ onClose, day, timing, onDayChange }: Pr
     }
     let rings = day.rings
     for (const r of changedRings) rings = applyRingOrder(rings, r.ringNumber, r.after!)
-    setSnapshot(day)
-    onDayChange(recalculateDayPlan({ ...day, rings }, timing))
+    setApplied(true)
+    onApply(recalculateDayPlan({ ...day, rings }, timing))
   }
 
   function undo() {
-    if (!snapshot) return
-    onDayChange(snapshot)
-    setSnapshot(null)
+    if (!applied) return
+    onUndo()
+    setApplied(false)
   }
 
   // Classes by number, for naming the read-only diff. Membership never changes,
