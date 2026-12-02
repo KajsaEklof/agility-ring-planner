@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import ErrorMessage from '../components/ErrorMessage'
 
 // The shortest password accepted, matching the sign-up and log-in forms and
 // Supabase's default minimum.
@@ -237,9 +238,7 @@ export default function AccountSettings() {
               />
             </div>
 
-            {/* role="alert" makes screen readers announce the error as soon
-                as it appears. */}
-            {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+            {error && <ErrorMessage>{error}</ErrorMessage>}
 
             <Button type="submit" disabled={saving} className="self-start">
               {saving ? 'Saving…' : passwordCopy.button}

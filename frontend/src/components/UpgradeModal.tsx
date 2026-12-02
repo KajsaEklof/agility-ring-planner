@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import ErrorMessage from './ErrorMessage'
 
 // The action that sent the visitor to this dialog, e.g. 'export' when they
 // pressed Export on the board without an account. `undefined` means they asked
@@ -160,7 +161,7 @@ export default function UpgradeModal({ open, onClose, onShowLogin, reason }: Pro
             </p>
           </div>
 
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {error && <ErrorMessage>{error}</ErrorMessage>}
 
           <Button type="submit" disabled={loading}>
             {loading ? 'Creating account…' : 'Create account'}

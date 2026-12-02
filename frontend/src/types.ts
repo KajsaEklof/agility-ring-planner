@@ -119,7 +119,22 @@ export interface ReorderResult {
   sweeps: number
   rings: RingReorder[]
   unavoidable: UnavoidableClash[]
-  /** Should always be equal — reordering never changes when a ring finishes. */
+  /**
+   * The clashes on the board that the new order removes, e.g. #12 Agility in
+   * Ring 1 against #14 Jumping in Ring 4. `null` when there are none (the
+   * server sends an empty Go list as JSON null).
+   */
+  cleared: Clash[] | null
+  /**
+   * The clashes the new order creates that the board doesn't have; an option
+   * that trades clashes for shorter days can add some. `null` when none.
+   */
+  added: Clash[] | null
+  /**
+   * When the day's last ring finishes, on the board and under the new order.
+   * Usually equal; a regrouped course or a moved lunch break can shift them
+   * (docs/adr/0006). Each ring's own finish is on its RingReorder.
+   */
   finishBefore: string
   finishAfter: string
 }
@@ -130,5 +145,10 @@ export interface OptimiseResponse {
   /** True when the caller may see the headline but not the orderings. */
   locked?: boolean
   reason?: string
+  /**
+   * When `locked`, the number of the one ring whose new order is still sent as
+   * a sample, e.g. 3. Missing when not locked or when no ring changes.
+   */
+  sampleRing?: number
   result: ReorderResult
 }

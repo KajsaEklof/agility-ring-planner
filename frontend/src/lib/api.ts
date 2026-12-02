@@ -62,8 +62,10 @@ export interface OptimiseOptions {
  * blocks within a ring, and whether each block runs its heights high-to-low or
  * low-to-high.
  *
- * Free-tier callers get `locked: true` with the real headline numbers but no
- * orderings, so the figure quoted is honest rather than a tease.
+ * Free-tier callers get `locked: true` with the real headline numbers, the
+ * clashes the new order clears and adds, and one ring's new order as a sample
+ * (`sampleRing`), so the figure quoted can be checked rather than taken on
+ * trust. Every other ring's order is left out.
  */
 export async function optimiseDay(
   dayPlan: DayPlan,

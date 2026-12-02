@@ -26,6 +26,10 @@ import { EMPTY_HISTORY, planReducer, type DayHistory, type EditDescription } fro
  * - `markSaved(id, savedPlan)`: record a successful save of `savedPlan` under
  *   `id`. Pass the exact plan object that was sent, so an edit made while the
  *   save was in flight still counts as unsaved.
+ * - `forgetSavedPlan(id)`: say that the saved plan with this id no longer
+ *   exists in the account, e.g. after it was deleted under Saved Plans. If it
+ *   is the plan on the board, the board keeps it but treats it as never
+ *   saved: the next Save creates a new saved plan, and leaving the tab warns.
  */
 interface PlanContextValue {
   plan: ShowPlan | null
@@ -37,6 +41,7 @@ interface PlanContextValue {
   historyFor: (date: string) => DayHistory
   goToHistory: (dayIndex: number, position: number) => void
   markSaved: (id: string, savedPlan: ShowPlan) => void
+  forgetSavedPlan: (id: string) => void
 }
 
 const PlanContext = createContext<PlanContextValue | null>(null)
@@ -138,6 +143,14 @@ export function PlanProvider({ children }: { children: ReactNode }) {
     setCleanPlan(savedPlan)
   }
 
+  const forgetSavedPlan = (id: string) => {
+    if (id !== savedPlanId) return
+    setSavedPlanId(null)
+    // No clean copy any more: whatever is on the board exists nowhere else,
+    // so it counts as unsaved (see hasUnsavedChanges above).
+    setCleanPlan(null)
+  }
+
   // Copy the plan to sessionStorage whenever it, its id or its saved state
   // changes. A full plan is roughly 100–300 KB of JSON, well inside the
   // browser's ~5 MB allowance; if storage is full or blocked the write is
@@ -173,6 +186,7 @@ export function PlanProvider({ children }: { children: ReactNode }) {
   return (
     <PlanContext.Provider value={{
       plan, savedPlanId, hasUnsavedChanges, loadPlan, editPlan, editDay, historyFor, goToHistory, markSaved,
+      forgetSavedPlan,
     }}>
       {children}
     </PlanContext.Provider>

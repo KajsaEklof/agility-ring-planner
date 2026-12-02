@@ -741,3 +741,59 @@ func TestFinishReasons(t *testing.T) {
 		}
 	}
 }
+
+// The cleared and added lists must agree with the headline counts, or the
+// panel would list clashes that don't add up to the number above them. On each
+// day of the Kelluki sample show (5 rings, 55 classes, 4 days), at the
+// "fewest clashes" weighting:
+//   - every cleared clash is on the board and gone under the new order;
+//   - every added clash is under the new order and not on the board;
+//   - cleared minus added is exactly ClashesBefore minus ClashesAfter.
+func TestReorderListsClearedAndAddedClashes(t *testing.T) {
+	data, err := os.ReadFile(mixedFile)
+	if err != nil {
+		t.Skipf("no sample file: %v", err)
+	}
+	plan, err := ParseXLSX(data, DefaultTiming())
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+
+	// key turns a clash into something == can compare, as clashesNotIn does.
+	key := func(c Clash) clashKey { return clashKey{c.RingA, c.ClassA, c.RingB, c.ClassB} }
+	// has reports whether a list of clashes contains c.
+	has := func(list []Clash, c Clash) bool {
+		return slices.ContainsFunc(list, func(o Clash) bool { return key(o) == key(c) })
+	}
+
+	clearedAny := false
+	for _, day := range plan.DayPlans {
+		// The board's own timings, the "before" the result describes.
+		for _, ring := range day.Rings {
+			ring.Slots = RecalculateRing(ring, plan.Timing)
+		}
+		board := detectClashes(day.Rings)
+
+		res, out := Reorder(day, plan.Timing, ReorderOptions{ClashCountWeight: 200, DaySpanWeight: 0.05})
+		after := detectClashes(out)
+
+		for _, c := range res.Cleared {
+			if !has(board, c) || has(after, c) {
+				t.Errorf("%s: cleared %+v is not a board clash that the new order removes", day.Date, c)
+			}
+		}
+		for _, c := range res.Added {
+			if has(board, c) || !has(after, c) {
+				t.Errorf("%s: added %+v is not a new clash", day.Date, c)
+			}
+		}
+		if got, want := len(res.Cleared)-len(res.Added), res.ClashesBefore-res.ClashesAfter; got != want {
+			t.Errorf("%s: cleared %d − added %d = %d, want clashes before − after = %d",
+				day.Date, len(res.Cleared), len(res.Added), got, want)
+		}
+		clearedAny = clearedAny || len(res.Cleared) > 0
+	}
+	if !clearedAny {
+		t.Error("no day cleared any clash; the sample should have something to fix")
+	}
+}

@@ -168,6 +168,17 @@ type ReorderResult struct {
 	Rings              []RingReorder      `json:"rings"`
 	Unavoidable        []UnavoidableClash `json:"unavoidable"`
 
+	// Cleared lists the clashes on the board that the new order removes, e.g.
+	// {RingA: 1, ClassA: 12, NameA: "Agility", RingB: 4, ClassB: 14, NameB:
+	// "Jumping"}. Added lists the clashes the new order creates that the board
+	// does not have; an option that trades clashes for shorter days can add
+	// some. Together they let the organiser check the headline numbers against
+	// the clashes they can see on their own board, without needing the new
+	// order itself. Both are empty (nil, sent as JSON null) when nothing
+	// changes.
+	Cleared []Clash `json:"cleared"`
+	Added   []Clash `json:"added"`
+
 	// FinishBefore/FinishAfter exist to check the invariance claim rather than
 	// to be displayed. They should be equal; if they are not, the input ring had
 	// a course block split across non-adjacent positions and grouping it changed
@@ -835,9 +846,18 @@ func Reorder(day *DayPlan, tc TimingConfig, opts ReorderOptions) (*ReorderResult
 		out[i] = &r
 	}
 
+	// Every clash on the board, and every clash under the new order. Ring
+	// membership never changes, so a pair of classes that clashes in both
+	// lists is the same clash, and the difference between them is exactly
+	// what the reorder clears and adds.
+	boardClashes := detectClashesFromSlots(day.Rings, before)
+	newClashes := detectClashes(out)
+
 	res := &ReorderResult{
-		ClashesBefore:      len(detectClashesFromSlots(day.Rings, before)),
-		ClashesAfter:       len(detectClashes(out)),
+		ClashesBefore:      len(boardClashes),
+		ClashesAfter:       len(newClashes),
+		Cleared:            clashesNotIn(boardClashes, newClashes),
+		Added:              clashesNotIn(newClashes, boardClashes),
 		ClashMinutesBefore: clashMinsBefore,
 		ClashMinutesAfter:  totalClashMinutes(slots),
 		DaySpanBefore:      daySpanBefore,
@@ -978,6 +998,38 @@ func detectClashesFromSlots(rings []*Ring, slots [][]*ClassSlot) []Clash {
 		tmp[i] = &c
 	}
 	return detectClashes(tmp)
+}
+
+// clashKey identifies one clash: the two rings and the class in each, e.g.
+// {1, 12, 4, 14} for class 12 in ring 1 against class 14 in ring 4. It is a
+// struct of plain numbers, so Go can compare two keys with == and use them as
+// map keys; the class names are left out because the numbers already say
+// which classes they are.
+type clashKey struct{ ringA, classA, ringB, classB int }
+
+// clashesNotIn returns the clashes in `from` that are not in `other`, in
+// `from`'s order.
+//
+// Inputs: two lists of clashes on the same rings, e.g. the board's clashes and
+// the clashes under a new order. Output: e.g. called as (board, new), the
+// clashes the new order clears; called as (new, board), the ones it adds.
+// detectClashes always lists the lower ring first (RingA before RingB), so the
+// same pair of classes always gives the same key.
+func clashesNotIn(from, other []Clash) []Clash {
+	// A map used as a set: `struct{}` is Go's empty type, which takes no
+	// memory, so only the keys matter.
+	seen := make(map[clashKey]struct{}, len(other))
+	for _, c := range other {
+		seen[clashKey{c.RingA, c.ClassA, c.RingB, c.ClassB}] = struct{}{}
+	}
+	var out []Clash
+	for _, c := range from {
+		// `_, ok := seen[k]` looks k up; ok is false when it isn't there.
+		if _, ok := seen[clashKey{c.RingA, c.ClassA, c.RingB, c.ClassB}]; !ok {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 func totalClashMinutes(slots [][]*ClassSlot) float64 {

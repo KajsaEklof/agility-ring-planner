@@ -26,7 +26,7 @@ export interface MoveTargetRing {
 }
 
 interface Props {
-  /** The class in words, e.g. "#12 Lge Agility G3–5". Names the menu and the button. */
+  /** The class in words, e.g. "#12 Lge G3–5 Agility". Names the menu and the button. */
   classLabel: string
   /**
    * Where the class is now. `'unassigned'` for a class in the Unassigned column;

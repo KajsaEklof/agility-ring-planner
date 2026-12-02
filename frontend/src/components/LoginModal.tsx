@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import ErrorMessage from './ErrorMessage'
 
 /**
  * Which form the dialog shows:
@@ -179,7 +180,7 @@ export default function LoginModal({ open, initialMode = 'login', onClose, onSho
               />
             </div>
 
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <ErrorMessage>{error}</ErrorMessage>}
 
             <Button type="submit" disabled={loading}>
               {loading ? 'Logging in…' : 'Log in'}
@@ -211,7 +212,7 @@ export default function LoginModal({ open, initialMode = 'login', onClose, onSho
               />
             </div>
 
-            {error && <p className="text-sm text-destructive">{error}</p>}
+            {error && <ErrorMessage>{error}</ErrorMessage>}
 
             <Button type="submit" disabled={loading}>
               {loading ? 'Sending…' : 'Send reset link'}

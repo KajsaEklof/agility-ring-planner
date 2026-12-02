@@ -12,7 +12,7 @@ export interface ClashSide {
   classNumber: number
   /** The ring's display name, e.g. "Ring 2" or "Main Ring". */
   ringName: string
-  /** The class in organiser words, e.g. "#12 Lge Agility G3–5". */
+  /** The class in organiser words, e.g. "#12 Lge G3–5 Agility". */
   label: string
   /** When the class starts and ends, 24-hour "HH:MM", e.g. "10:20" and "10:50". */
   start: string
@@ -86,7 +86,7 @@ function describeClash(day: DayPlan, clash: Clash): ClashDetail | null {
  *
  * Input: a day whose clashes array holds one record linking class 12 in ring 1
  * to class 14 in ring 2. Output: one detail naming both classes, both rings and
- * the overlap, e.g. "#12 Lge Agility G3–5" in "Ring 1" and "#14 Lge Jumping
+ * the overlap, e.g. "#12 Lge G3–5 Agility" in "Ring 1" and "#14 Lge Jumping
  * G3–4" in "Ring 2", overlapping 10:30–10:50.
  */
 export function clashDetails(day: DayPlan): ClashDetail[] {
@@ -103,7 +103,7 @@ export function clashDetails(day: DayPlan): ClashDetail[] {
  * screen readers. Returns null when the class has no clash.
  *
  * Input: the details for the day and class number 12. Output, e.g.:
- * "Clashes with #14 Lge Jumping G3–4 in Ring 2 (both running 10:30–10:50)". With
+ * "Clashes with #14 Lge G3–4 Jumping in Ring 2 (both running 10:30–10:50)". With
  * several partners they are joined with "; ".
  */
 export function clashSentenceFor(details: ClashDetail[], classNumber: number): string | null {
@@ -121,7 +121,7 @@ export function clashSentenceFor(details: ClashDetail[], classNumber: number): s
  * One clash as a single sentence naming both classes, for screen-reader
  * announcements.
  *
- * Output, e.g.: "#12 Lge Agility G3–5 in Ring 1 and #14 Lge Jumping G3–4 in
+ * Output, e.g.: "#12 Lge G3–5 Agility in Ring 1 and #14 Lge G3–4 Jumping in
  * Ring 2, both running 10:30–10:50".
  */
 export function clashPairSentence(d: ClashDetail): string {

@@ -50,7 +50,7 @@
   --rule: #cbd9ee;        /* pale blue rules: dividers that carry no meaning */
   --ink: #14161a;         /* text, line-work, borders: 18:1 on paper */
   --ink-soft: #3a3f49;    /* secondary text: 10:1 on paper, never a mid-grey */
-  --pen: #b3261e;         /* judge's red biro: clashes and errors only, 6.6:1 */
+  --pen: #b3261e;         /* judge's red biro: clashes only, 6.6:1 */
   --zone: #f2c400;        /* contact-zone yellow: the one primary action per view */
   --on-zone: #14161a;     /* text on yellow: 11:1 */
   --focus: #1d4fb8;       /* keyboard focus ring: 8:1 on paper */
@@ -127,9 +127,11 @@
   --muted-foreground: var(--ink-soft);
   --accent: var(--well);
   --accent-foreground: var(--ink);
-  /* Errors are red pen too: the judge's biro marks whatever needs attention,
-     always beside words that say what is wrong. */
-  --destructive: var(--pen);
+  /* The kit's "destructive" colour (error text, invalid fields, danger
+     buttons) is ink, not red: red is kept for clashes (DESIGN.md, the Red Pen
+     Rule), so red on the board always means a clash. Errors stand out by a
+     circled "!" icon and bold words instead (see ErrorMessage.tsx). */
+  --destructive: var(--ink);
   --destructive-foreground: var(--paper);
   /* The clash marker: pen colour, the word "Clash" and a warning triangle
      always travel together (see ClashTag.tsx). */

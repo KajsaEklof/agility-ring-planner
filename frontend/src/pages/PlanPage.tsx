@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Download, Settings, Save } from 'lucide-react'
+import { Download, Settings, Save, Check } from 'lucide-react'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -59,7 +59,9 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
   // Board edits and their undo history (see PlanContext.tsx). Each day board
   // gets its own day's history and the means to record in it and move
   // through it.
-  const { editDay, historyFor, goToHistory } = useCurrentPlan()
+  // `hasUnsavedChanges` is true once anything has changed since the plan was
+  // imported, opened or last saved; the Save button shows it.
+  const { editDay, historyFor, goToHistory, hasUnsavedChanges } = useCurrentPlan()
 
   const updateTiming = (timing: TimingConfig) => {
     onPlanChange({
@@ -72,7 +74,8 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
 
   // Saves the plan (POST first time, PATCH thereafter) and returns the saved
   // plan id, or null when the save was rejected — a free-tier quota rejection
-  // opens the pro-gate dialog instead of a toast.
+  // opens the pro-gate dialog instead of a toast. Any other failure throws an
+  // Error whose message is written for the organiser, for the caller's toast.
   const persistPlan = async (type: 'save' | 'export'): Promise<string | null> => {
     const body = JSON.stringify({
       showName: displayShowName(plan.showName),
@@ -80,19 +83,39 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
       plan,
     })
 
-    const res = savedPlanId
-      ? await authFetch(`/api/plans/${savedPlanId}`, {
-          method: 'PATCH',
+    // One request: PATCH the saved plan `id`, or POST a new one when `id` is
+    // null. Returns the server's JSON answer, e.g. {"success": true, "id": "…"}.
+    const send = async (id: string | null) => {
+      let res: Response
+      try {
+        res = await authFetch(id ? `/api/plans/${id}` : '/api/plans', {
+          method: id ? 'PATCH' : 'POST',
           headers: { 'Content-Type': 'application/json' },
           body,
         })
-      : await authFetch('/api/plans', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        })
+      } catch {
+        // fetch() throws only when no answer arrived at all, e.g. the laptop
+        // lost its Wi-Fi; its own message ("Failed to fetch") means nothing
+        // to an organiser.
+        throw new Error(`Couldn't reach Agility Ring Planner, so the plan wasn't saved. Check your internet connection and try again.`)
+      }
+      // .catch(() => null): a body that isn't JSON (an HTML error page while
+      // the server restarts) becomes null instead of a parse error.
+      const json = await res.json().catch(() => null)
+      if (!json) throw new Error(`The plan wasn't saved: the planner had a problem just now. Please try again in a minute.`)
+      return json
+    }
 
-    const json = await res.json()
+    let id = savedPlanId
+    let json = await send(id)
+    // The saved copy has gone, e.g. it was deleted under Saved Plans in
+    // another tab. Save the plan on the board as a new one rather than
+    // losing it (handleUpdatePlan in plans.go sends this code).
+    if (id && json.code === 'plan_not_found') {
+      id = null
+      json = await send(null)
+    }
+
     if (json.code === 'upgrade_required') {
       // Free accounts can export, but only their one saved plan, and export
       // saves this plan first. So the rejection means a different plan is
@@ -108,12 +131,17 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
       showProGate(json.error)
       return null
     }
-    if (!json.success) throw new Error(json.error)
+    if (!json.success) {
+      // The server's own text can be technical (e.g. "supabase error: …"), so
+      // it goes to the browser console for debugging, not to the organiser.
+      console.error('Save failed', json.error)
+      throw new Error(`The plan wasn't saved: the planner had a problem just now. Please try again in a minute.`)
+    }
     // A first save (POST) returns the new id; later saves (PATCH) keep the one
     // we already have. `plan` here is the object captured when the save began.
-    const id: string = savedPlanId ?? json.id
-    onSaved(id, plan)
-    return id
+    const savedId: string = id ?? json.id
+    onSaved(savedId, plan)
+    return savedId
   }
 
   // Export goes through the saved plan: save first, then download the XLSX
@@ -123,7 +151,13 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
     try {
       const id = await persistPlan('export')
       if (!id) return
-      const res = await authFetch(`/api/plans/${id}/export`, { method: 'POST' })
+      let res: Response
+      try {
+        res = await authFetch(`/api/plans/${id}/export`, { method: 'POST' })
+      } catch {
+        // No answer at all, e.g. offline. The plan itself was saved just now.
+        throw new Error(`Couldn't download the file: Agility Ring Planner can't be reached. Your plan is saved; check your internet connection and press Export again.`)
+      }
       if (!res.ok) {
         const json = await res.json().catch(() => null)
         console.error('Export failed', res.status, json)
@@ -131,18 +165,24 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
           showProGate(json.error)
           return
         }
-        throw new Error(json?.error ?? 'Export failed')
+        throw new Error(`Couldn't make the Agility Plaza file just now. Your plan is saved; please press Export again in a minute.`)
       }
+      const fileName = exportFileName(plan.showName)
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = 'ring-plan.xlsx'
+      a.download = fileName
       a.click()
       URL.revokeObjectURL(url)
-      toast.success('ring-plan.xlsx downloaded')
+      // The end of the job: say what was downloaded, what state the plan is in,
+      // and the one step left. Longer than a routine toast so it can be read.
+      toast.success(`“${fileName}” downloaded`, {
+        description: `${clashSummary(plan)} Next, import the file back into Agility Plaza.`,
+        duration: 12000,
+      })
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Export failed')
+      toast.error(e instanceof Error ? e.message : 'Export failed. Please try again.')
     } finally {
       setTimeout(() => setExporting(false), 500) // keep button disabled briefly to prevent double-clicks
     }
@@ -193,7 +233,7 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
           onOpenSettings={() => setSettingsOpen(true)}
           onSave={savePlan}
           saving={saving}
-          saveLabel={savedPlanId ? 'Save' : 'Save plan'}
+          saveState={!savedPlanId ? 'never' : hasUnsavedChanges ? 'changed' : 'saved'}
           onExport={exportPlan}
           exporting={exporting}
         />
@@ -235,6 +275,50 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
 }
 
 /**
+ * The name the exported spreadsheet is saved under: the show's name plus
+ * "ring plan", e.g. "Kelluki September Show ring plan.xlsx", so it is easy to
+ * find in Downloads and to tell apart from the file that was imported. Without
+ * a show name it is "ring-plan.xlsx".
+ *
+ * Characters that Windows or macOS refuse in file names (\ / : * ? " < > |)
+ * become spaces, and runs of spaces collapse to one.
+ */
+function exportFileName(showName: string | undefined): string {
+  const safe = (showName ?? '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim()
+  return safe ? `${safe} ring plan.xlsx` : 'ring-plan.xlsx'
+}
+
+/**
+ * One sentence on the clashes left in the plan, for the export message.
+ *
+ * Examples:
+ * - "No clashes left in the plan." (it never says the show will be clash-free:
+ *   withdrawals and changes on the day can still cause clashes)
+ * - "3 clashes left, on Thu 10 Sep."
+ * - "14 clashes left, on Thu 10 Sep and Sun 13 Sep."
+ */
+function clashSummary(plan: ShowPlan): string {
+  const days = plan.dayPlans.filter(d => (d.clashes?.length ?? 0) > 0)
+  const total = days.reduce((n, d) => n + d.clashes.length, 0)
+  if (total === 0) return 'No clashes left in the plan.'
+  const labels = days.map(d => shortDayLabel(d.date))
+  // "a, b and c": every label but the last joined by commas, then "and".
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0]
+  return `${total} clash${total === 1 ? '' : 'es'} left, on ${list}.`
+}
+
+/**
+ * The Save button's words for each save state (see `saveState` below): `text`
+ * on screen, `aria` for screen readers, which also hear it when the words are
+ * collapsed to the icon on a narrow window.
+ */
+const SAVE_LABEL = {
+  never: { text: 'Save plan', aria: 'Save plan (not saved yet)' },
+  changed: { text: 'Save changes', aria: 'Save changes (unsaved changes)' },
+  saved: { text: 'Saved', aria: 'Saved (no unsaved changes)' },
+} as const
+
+/**
  * Props for `PlanToolbar`. Everything it shows or does comes from `PlanPage`;
  * the toolbar holds no state of its own.
  */
@@ -249,8 +333,16 @@ interface PlanToolbarProps {
   onSave: () => void
   /** True while a save is in flight; the button then reads "Saving…" and is disabled. */
   saving: boolean
-  /** "Save plan" before the first save, "Save" once the plan has been saved. */
-  saveLabel: string
+  /**
+   * Where the plan stands against its saved copy, which sets the Save
+   * button's words:
+   * - 'never': not saved to the account yet ("Save plan").
+   * - 'changed': saved before, changed since ("Save changes", with a dot).
+   * - 'saved': the saved copy matches the board ("Saved", with a tick).
+   * `'never' | 'changed' | 'saved'` is a TypeScript union of string literals:
+   * the value must be exactly one of those three strings.
+   */
+  saveState: 'never' | 'changed' | 'saved'
   /** Downloads the plan as the Agility Plaza XLSX. */
   onExport: () => void
   /** True while an export is in flight. */
@@ -284,7 +376,7 @@ function PlanToolbar({
   onOpenSettings,
   onSave,
   saving,
-  saveLabel,
+  saveState,
   onExport,
   exporting,
 }: PlanToolbarProps) {
@@ -333,9 +425,26 @@ function PlanToolbar({
             <Settings aria-hidden="true" />
             <span className="hidden xl:inline">Show settings</span>
           </Button>
-          <Button variant="ghost" onClick={onSave} disabled={saving} aria-label={saving ? 'Saving…' : saveLabel}>
-            <Save aria-hidden="true" />
-            <span className="hidden lg:inline">{saving ? 'Saving…' : saveLabel}</span>
+          {/* Save says in words whether the board matches the saved copy,
+              so an organiser can tell at a glance whether closing the tab
+              would lose anything. While there are unsaved changes a small ink
+              dot sits on the icon, so the cue survives below 1024px where the
+              words collapse; the aria-label carries the full state for screen
+              readers. The button stays enabled when saved: pressing it then
+              simply saves again, which is harmless. */}
+          <Button
+            variant="ghost"
+            onClick={onSave}
+            disabled={saving}
+            aria-label={saving ? 'Saving…' : SAVE_LABEL[saveState].aria}
+          >
+            <span className="relative inline-flex" aria-hidden="true">
+              {saveState === 'saved' ? <Check /> : <Save />}
+              {saveState === 'changed' && (
+                <span className="absolute -top-0.5 -right-0.5 size-2 rounded-full bg-foreground ring-2 ring-card" />
+              )}
+            </span>
+            <span className="hidden lg:inline">{saving ? 'Saving…' : SAVE_LABEL[saveState].text}</span>
           </Button>
           {/* `min-w` stops the button changing width when its label swaps to
               "Exporting…", which would shift the Menu button under the pointer. */}

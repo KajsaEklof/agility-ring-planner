@@ -7,7 +7,7 @@ import { HISTORY_LIMIT, type DayHistory } from '../lib/history'
  * can see what they changed and step back to any point.
  * Design: docs/adr/0007-board-edit-history.md.
  *
- * Each row is one edit, e.g. "#12 Lge Agility G3–5" over "Ring 1, position 3
+ * Each row is one edit, e.g. "#12 Lge G3–5 Agility" over "Ring 1, position 3
  * to Ring 2, position 1". Rows come in two kinds:
  * - Applied edits (on the board now). Choosing one undoes it together with
  *   every later edit; history is only ever stepped back in order, never one

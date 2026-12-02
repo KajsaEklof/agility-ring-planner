@@ -1,4 +1,4 @@
-import { Pin, PinOff } from 'lucide-react'
+import { ClockAlert, Pin, PinOff } from 'lucide-react'
 import { useDraggable } from '@dnd-kit/core'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import type { ClassSlot } from '../types'
@@ -50,8 +50,8 @@ interface Props {
   slot: ClassSlot
   isClash: boolean
   /**
-   * What this class clashes with, as one sentence, e.g. "Clashes with #14 Lge
-   * Jumping G3–4 in Ring 2 (both running 10:30–10:50)". Shown in the hover
+   * What this class clashes with, as one sentence, e.g. "Clashes with #14 Lge G3–4
+   * Jumping in Ring 2 (both running 10:30–10:50)". Shown in the hover
    * tooltip and read out by screen readers. Null or omitted when there is no
    * clash.
    */
@@ -94,6 +94,16 @@ function WithTooltip({ text, children }: { text: string; children: React.ReactEl
       <TooltipContent>{text}</TooltipContent>
     </Tooltip>
   )
+}
+
+/**
+ * The words for an overrun: a class pinned to start before the class before it
+ * in the ring can finish. Input: how many minutes too early, e.g. 15. Output:
+ * e.g. "Starts 15 min before the previous class can finish". Used for the
+ * tooltip and for screen readers, so both say the same thing.
+ */
+function overrunText(mins: number): string {
+  return `Starts ${mins} min before the previous class can finish`
 }
 
 /**
@@ -155,7 +165,7 @@ export function ClassCardDisplay({
   // tooltips off the great majority of the board.
   const timing = [
     isPinned ? `Pinned to ${slot.pinnedStart}` : null,
-    overrun > 0 ? `Starts ${overrun} min before the previous class can finish` : null,
+    overrun > 0 ? overrunText(overrun) : null,
   ].filter(Boolean).join(' · ')
 
   // What the clash is, in words. Falls back to the bare word when the sentence
@@ -203,19 +213,25 @@ export function ClassCardDisplay({
 
   // One border colour, chosen by priority, so two border-colour classes never
   // compete (Tailwind would then pick by stylesheet order, not by intent).
-  // A clash is the pen red; a pin that cannot be honoured is the next most
-  // urgent and keeps the generic error red (it is not a clash); then a plain
-  // pin; then the resting grey. The height is shown by the height tag (or a
-  // sliver's fill), never by the border, so this never touches the height cue.
+  // A clash is the pen red; a pin that cannot be honoured (an overrun) is the
+  // next most urgent and is ink, never red, because it is not a clash
+  // (DESIGN.md, the Red Pen Rule); then a plain pin; then the resting grey.
+  // The height is shown by the height tag (or a sliver's fill), never by the
+  // border, so this never touches the height cue.
   const borderColour = isClash
     ? 'border-clash'
     : overrun > 0
-      ? 'border-destructive'
+      ? 'border-foreground'
       : isPinned
         ? 'border-primary'
         : 'border-border'
 
-  // Secondary text (grade, entries, times). The grey `muted-foreground` is 3.9:1
+  // How thick the border is. A clash and an overrun both get 2px, so each
+  // stands out from a plain pinned card (1px ink); colour, the clash tint and
+  // the clock icon then tell the two apart.
+  const borderWidth = isClash || overrun > 0 ? 'border-2' : 'border'
+
+  // Secondary text (entries, times). The grey `muted-foreground` is 3.9:1
   // on the pale red tint of a clash card, under the 4.5:1 that WCAG AA asks of
   // 12px text, so clash cards use the body colour at 75% (about 8:1 there).
   const mutedText = isClash ? 'text-foreground/75' : 'text-muted-foreground'
@@ -242,15 +258,18 @@ export function ClassCardDisplay({
             focusClass,
             // A clash adds a full 2px pen border and diagonal pen hatching
             // over the height fill, so the clash does not depend on colour
-            // alone and the height still shows through it. A pin or an
-            // overrun takes over the border too; at rest the border stays the
-            // height colour from `sliver-tone`.
-            isClash ? 'border-2 clash-hatch' : '',
+            // alone and the height still shows through it. An overrun gets a
+            // 2px ink border. A pin or an overrun takes over the border
+            // colour too; at rest the border stays the height colour from
+            // `sliver-tone`.
+            borderWidth === 'border-2' ? 'border-2' : '',
+            isClash ? 'clash-hatch' : '',
             borderColour === 'border-border' ? '' : borderColour,
           ].join(' ')}
         >
           {/* A sliver has no room for text, so say it for screen readers. */}
           {isClash && <span className="sr-only">{clashText}</span>}
+          {overrun > 0 && <span className="sr-only">{overrunText(overrun)}</span>}
           {/* Invisible, but covers the whole bar so it can still be clicked
               or reached by keyboard. */}
           {move && <MoveMenu classLabel={classLabel(cls)} showLabel={false} clashSentence={clashSentence} {...move} />}
@@ -266,7 +285,7 @@ export function ClassCardDisplay({
         // `@container/card` makes this card a size container named "card",
         // so rows inside it can respond to its width (see the entries count).
         '@container/card group/card relative h-full overflow-hidden rounded-md text-xs transition-opacity',
-        isClash ? 'border-2' : 'border',
+        borderWidth,
         pad,
         emphasisClass,
         focusClass,
@@ -277,29 +296,57 @@ export function ClassCardDisplay({
         borderColour,
       ].join(' ')}
     >
-      {/* The row opens with the height tag ("LGE" on its height colour), then
-          the number and type. The tag replaces the plain-text height, so the
-          height is said once, in colour and word together. Grade is shrink-0
-          so the class name yields first: a truncated name is still
-          recognisable, but a missing grade hides half of what decides whether
-          this class can move. */}
-      <div className="flex items-center gap-1.5">
-        <HeightTag height={cls.height} />
+      {/* The row reads number, height, grade, type, e.g. "#12 LGE G1–3
+          Agility": the same order as the class's name everywhere else
+          (classLabel), so a card and a clash note read alike. Height and grade
+          are read together as one label: together they say which dogs run, so
+          Lge G1–3 and Lge G4–5 are different competitors, and a clash needs
+          the same height and an overlapping grade. The tag replaces the
+          plain-text height, so the height is said once, in colour and word
+          together; the grade is bold ink, as important as the height.
+
+          In a narrow ring column something has to give. The tag and grade
+          never shrink (`shrink-0`), and neither does the Clash tag on the
+          right, which must always show in full. The type and the number may
+          both be cut (`truncate`, with `min-w-0` letting them get narrower
+          than their text), but the type gives way first: `shrink-[999]` makes
+          it shrink 999 times faster than the number, so the number is only
+          cut once the type is gone, e.g. "#12 LGE G1–3 Agi…", then "#12 LGE
+          G1–3", and only on the narrowest clash cards "#… LGE G1–3 Clash".
+          The full name is always in the hover note and the Move menu. The
+          4px gaps (`gap-1`) leave the number as much room as they can. */}
+      <div className="flex items-center gap-1">
         <span className={['font-medium text-foreground truncate min-w-0', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
-          #{cls.numberLabel ?? cls.number} {cls.type}
+          #{cls.numberLabel ?? cls.number}
+        </span>
+        <span className="flex items-center gap-1 shrink-0">
+          <HeightTag height={cls.height} />
+          {grade && (
+            <span className="font-bold tabular-nums whitespace-nowrap text-foreground">{grade}</span>
+          )}
+        </span>
+        <span className={['font-medium text-foreground truncate min-w-0 shrink-[999]', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
+          {cls.type}
         </span>
         <span className="ml-auto flex items-center gap-1 shrink-0">
-          {grade && (
-            <span className={['font-medium tabular-nums', mutedText].join(' ')}>{grade}</span>
-          )}
           {/* On the tallest cards the Clash tag moves to the row below, so a
               narrow column keeps room for the class name; shorter cards have no
               spare row and keep it here. */}
           {isClash && density !== 'full' && <ClashTag className="shrink-0">Clash</ClashTag>}
+          {/* An overrun: a clock with "!" beside the pin it comes from. The
+              hover tooltip says it in words ("Starts 15 min before the
+              previous class can finish"); the hidden span says it to screen
+              readers, which don't get tooltips. */}
+          {overrun > 0 && (
+            <>
+              <ClockAlert size={12} className="shrink-0 text-foreground" aria-hidden="true" />
+              <span className="sr-only">{overrunText(overrun)}</span>
+            </>
+          )}
           {onTogglePin && <PinToggle isPinned={isPinned} onToggle={onTogglePin} />}
           {/* A tiny card (a 6–13 minute class) has this one row only, and a
               chip that is always there would cut the class name down to
-              "#8 Sml …", losing the class type. So here the chip appears when
+              "#8 SML C1–2 …", losing the class type. So here the chip appears when
               the pointer is over the card (`group-hover/card`) or the Move
               button has keyboard focus (`group-focus-within/card`). The whole
               card still opens the menu on a click, the same as every other

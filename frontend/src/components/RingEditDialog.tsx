@@ -89,12 +89,12 @@ export default function RingEditDialog({ ring, timing, onSave, onDelete, onClose
         )}
 
         <DialogFooter>
-          <Button
-            variant="ghost"
-            onClick={handleDelete}
-            className="mr-auto gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-          >
-            <Trash2 size={14} />
+          {/* Ink, not red: red is kept for clashes (DESIGN.md, the Red Pen
+              Rule), and the bin icon and the words already say what this
+              does. No confirm step either: deleting a ring is recorded in
+              the day's edit history, so Undo brings it back. */}
+          <Button variant="ghost" onClick={handleDelete} className="mr-auto gap-1.5">
+            <Trash2 size={14} aria-hidden="true" />
             Delete ring
           </Button>
           <Button variant="outline" onClick={onClose}>Cancel</Button>
