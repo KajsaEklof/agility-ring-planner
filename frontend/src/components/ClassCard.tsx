@@ -231,7 +231,7 @@ export function ClassCardDisplay({
   // the clock icon then tell the two apart.
   const borderWidth = isClash || overrun > 0 ? 'border-2' : 'border'
 
-  // Secondary text (grade, entries, times). The grey `muted-foreground` is 3.9:1
+  // Secondary text (entries, times). The grey `muted-foreground` is 3.9:1
   // on the pale red tint of a clash card, under the 4.5:1 that WCAG AA asks of
   // 12px text, so clash cards use the body colour at 75% (about 8:1 there).
   const mutedText = isClash ? 'text-foreground/75' : 'text-muted-foreground'
@@ -296,21 +296,28 @@ export function ClassCardDisplay({
         borderColour,
       ].join(' ')}
     >
-      {/* The row opens with the height tag ("LGE" on its height colour), then
-          the number and type. The tag replaces the plain-text height, so the
-          height is said once, in colour and word together. Grade is shrink-0
-          so the class name yields first: a truncated name is still
-          recognisable, but a missing grade hides half of what decides whether
-          this class can move. */}
+      {/* The row opens with the height tag ("LGE" on its height colour) and
+          the grade right beside it ("G1–3"), then the number and type. Height
+          and grade are read together as one label: together they say which
+          dogs run, so Lge G1–3 and Lge G4–5 are different competitors, and a
+          clash needs the same height and an overlapping grade. The tag
+          replaces the plain-text height, so the height is said once, in
+          colour and word together; the grade is bold ink, as important as the
+          height. The pair is `shrink-0` (never squeezed), so in a narrow ring
+          column the number and type are cut short instead, e.g. "LGE G1–3
+          #12 Agi…": a cut class type is still guessable, a missing grade is
+          not. */}
       <div className="flex items-center gap-1.5">
-        <HeightTag height={cls.height} />
+        <span className="flex items-center gap-1 shrink-0">
+          <HeightTag height={cls.height} />
+          {grade && (
+            <span className="font-bold tabular-nums whitespace-nowrap text-foreground">{grade}</span>
+          )}
+        </span>
         <span className={['font-medium text-foreground truncate min-w-0', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
           #{cls.numberLabel ?? cls.number} {cls.type}
         </span>
         <span className="ml-auto flex items-center gap-1 shrink-0">
-          {grade && (
-            <span className={['font-medium tabular-nums', mutedText].join(' ')}>{grade}</span>
-          )}
           {/* On the tallest cards the Clash tag moves to the row below, so a
               narrow column keeps room for the class name; shorter cards have no
               spare row and keep it here. */}
