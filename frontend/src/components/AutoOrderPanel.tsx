@@ -10,10 +10,11 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import type { Class, DayPlan, FinishReason, ReorderResult, RingReorder, TimingConfig } from '../types'
+import type { Clash, Class, DayPlan, FinishReason, ReorderResult, RingReorder, TimingConfig } from '../types'
 import { optimiseDay, applyRingOrder, type OrderingPreset } from '../lib/api'
 import { useAuth } from '../lib/AuthContext'
 import { recalculateDayPlan } from '../lib/timing'
+import { classLabel } from '../lib/classLabel'
 
 /**
  * Every weighting the panel offers, solved together so the manager chooses
@@ -161,6 +162,24 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
   const ringNames = new Map(day.rings.map((ring) => [ring.number, ring.name] as const))
   const ringName = (n: number) => ringNames.get(n) || `Ring ${n}`
 
+  // A class as the board names it in its clash notes, e.g. "#14 Lge Jumping
+  // G3–4", so a clash listed here can be found on the board by the same words.
+  const classText = (n: number) => {
+    const cls = classByNumber.get(n)
+    return cls ? classLabel(cls) : `#${n}`
+  }
+
+  // Which clashes the chosen plan clears and adds (`?? []`: the server sends
+  // null for an empty list).
+  const cleared = result?.cleared ?? []
+  const added = result?.added ?? []
+
+  // Without beta access the server keeps one changed ring's new order as a
+  // sample (the ring with the most clashes cleared) and removes the rest, so
+  // the sample is the changed ring that still has `after`.
+  const sample = locked ? changedRings.find((r) => r.after) : undefined
+  const hiddenRings = locked ? changedRings.filter((r) => r !== sample) : []
+
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose() }}>
       <SheetContent side="right" className="w-full sm:max-w-md flex flex-col">
@@ -252,7 +271,12 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                   {/* Said about the chosen plan only: another option in the
                       list may remove more, and one trading clashes for
                       shorter days may add some. */}
-                  {removed > 0
+                  {/* When the plan both clears and adds clashes, say both, so the
+                      sentence matches the two lists below it (clears 11, makes
+                      3) as well as the net figure above (11 → 3). */}
+                  {cleared.length > 0 && added.length > 0
+                    ? `Clears ${cleared.length} clash${cleared.length !== 1 ? 'es' : ''} and makes ${added.length} new ${added.length !== 1 ? 'ones' : 'one'}.`
+                    : removed > 0
                     ? `Removes ${removed} clash${removed !== 1 ? 'es' : ''}.`
                     : removed < 0
                       ? `Adds ${-removed} clash${removed !== -1 ? 'es' : ''}.`
@@ -298,21 +322,30 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                 )}
               </div>
 
-              {locked && (
-                <div className="rounded-lg border border-dashed p-3 flex flex-col gap-2">
-                  <p className="text-sm flex items-center gap-2 font-medium">
-                    <Lock size={14} /> Applying the new order is for beta members
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    The numbers above are real — that is what this plan would become.
-                  </p>
-                  <Button
-                    size="sm"
-                    onClick={() => showProGate(AUTO_ORDER_GATE_MESSAGE)}
-                  >
-                    Join the beta
-                  </Button>
-                </div>
+              {/* Which clashes go, by name, for everyone. The organiser can
+                  find each one on the board, where it is marked Clash right
+                  now, so the headline can be checked without taking it on
+                  trust; this is also what makes the free view believable. */}
+              {cleared.length > 0 && (
+                <ClashPairList
+                  title={`Clashes this clears (${cleared.length})`}
+                  intro="Each one is marked Clash on your board now."
+                  clashes={cleared}
+                  classText={classText}
+                  ringName={ringName}
+                />
+              )}
+
+              {/* An option that trades clashes for shorter days says which
+                  clashes it would add, so the trade is visible too. */}
+              {added.length > 0 && (
+                <ClashPairList
+                  title={`New clashes this makes (${added.length})`}
+                  intro="Not on your board now. This plan accepts them for shorter competitor days."
+                  clashes={added}
+                  classText={classText}
+                  ringName={ringName}
+                />
               )}
 
               {/* What moves, read-only. Deliberately no per-ring clash counts:
@@ -324,14 +357,27 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                     What {applied ? 'changed' : 'changes'} ({changedRings.length} ring
                     {changedRings.length !== 1 ? 's' : ''})
                   </h3>
-                  {/* Without beta access the server sends no new orders
-                      (optimise.go strips them), so the rings are named in one
-                      line instead of drawing a box per ring with nothing in it. */}
                   {locked ? (
-                    <p className="text-sm text-muted-foreground">
-                      New order for {nameList(changedRings.map((r) => ringName(r.ringNumber)))}: shown to beta
-                      members.
-                    </p>
+                    <>
+                      {/* One ring in full, as a sample of the real thing; the
+                          other rings are named in one line instead of a box
+                          each with nothing in it. */}
+                      {sample && (
+                        <>
+                          <p className="text-xs text-muted-foreground">
+                            A sample: the new order for {ringName(sample.ringNumber)}, the ring with the most
+                            clashes cleared.
+                          </p>
+                          <RingDiff ring={sample} name={ringName(sample.ringNumber)} classByNumber={classByNumber} />
+                        </>
+                      )}
+                      {hiddenRings.length > 0 && (
+                        <p className="text-sm text-muted-foreground">
+                          New order for {nameList(hiddenRings.map((r) => ringName(r.ringNumber)))}: shown to beta
+                          members.
+                        </p>
+                      )}
+                    </>
                   ) : (
                     changedRings.map((ring) => (
                       <RingDiff
@@ -350,6 +396,23 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                 </div>
               )}
 
+              {/* The gate, after the evidence: what the beta adds is every
+                  ring's order and applying it all at once, not the proof. */}
+              {locked && changedRings.length > 0 && (
+                <div className="rounded-lg border border-dashed p-3 flex flex-col gap-2">
+                  <p className="text-sm flex items-center gap-2 font-medium">
+                    <Lock size={14} aria-hidden="true" /> Apply it to every ring with the beta
+                  </p>
+                  <p className="text-sm text-muted-foreground">
+                    Beta members see every ring&apos;s new order and apply them all in one click. Undo puts
+                    the board back as it was.
+                  </p>
+                  <Button size="sm" onClick={() => showProGate(AUTO_ORDER_GATE_MESSAGE)}>
+                    Join the beta
+                  </Button>
+                </div>
+              )}
+
               {result.clashesAfter > 0 && result.unavoidable?.length > 0 && (
                 <div className="flex flex-col gap-2">
                   <h3 className="text-sm font-medium">
@@ -359,14 +422,7 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                     No order of either ring separates these. To fix one, move one of its classes to
                     another ring.
                   </p>
-                  {result.unavoidable.map((clash, i) => (
-                    <div key={i} className="rounded-md border border-dashed p-2.5 text-xs">
-                      <span className="font-medium">{clash.nameA}</span>
-                      <span className="text-muted-foreground"> in {ringName(clash.ringA)} clashes with </span>
-                      <span className="font-medium">{clash.nameB}</span>
-                      <span className="text-muted-foreground"> in {ringName(clash.ringB)}</span>
-                    </div>
-                  ))}
+                  <ClashPairs clashes={result.unavoidable} classText={classText} ringName={ringName} dashed />
                 </div>
               )}
             </>
@@ -374,6 +430,80 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
         </div>
       </SheetContent>
     </Sheet>
+  )
+}
+
+/** How many clashes a list shows before "Show all". */
+const CLASH_LIST_PREVIEW = 5
+
+/**
+ * Props for `ClashPairList` and `ClashPairs`.
+ *
+ * - `clashes`: the clashes to list, each a pair of classes in two rings.
+ * - `classText`: names a class by its number, e.g. 14 → "#14 Lge Jumping G3–4".
+ * - `ringName`: names a ring by its number, e.g. 1 → "Ring: 1".
+ * - `dashed` (optional): draws each row with a dashed edge, used for clashes
+ *   that can't be fixed by reordering.
+ */
+interface ClashPairsProps {
+  clashes: Clash[]
+  classText: (n: number) => string
+  ringName: (n: number) => string
+  dashed?: boolean
+}
+
+/**
+ * Clashes as rows of two classes, each with its ring, e.g.
+ * "#12 Lge Agility G3 in Ring: 1 / with #14 Lge Jumping G3–4 in Ring: 4".
+ * In ink, not red: these describe a plan, and red on screen means a clash on
+ * the board (DESIGN.md, the Red Pen Rule).
+ */
+function ClashPairs({ clashes, classText, ringName, dashed = false }: ClashPairsProps) {
+  return (
+    <ul className="flex flex-col gap-1.5">
+      {clashes.map((c) => (
+        <li
+          key={`${c.ringA}-${c.classA}-${c.ringB}-${c.classB}`}
+          className={`rounded-md border p-2.5 text-xs flex flex-col gap-0.5 ${dashed ? 'border-dashed' : ''}`}
+        >
+          <span>
+            <span className="font-medium">{classText(c.classA)}</span>
+            <span className="text-muted-foreground"> in {ringName(c.ringA)}</span>
+          </span>
+          <span>
+            <span className="text-muted-foreground">with </span>
+            <span className="font-medium">{classText(c.classB)}</span>
+            <span className="text-muted-foreground"> in {ringName(c.ringB)}</span>
+          </span>
+        </li>
+      ))}
+    </ul>
+  )
+}
+
+/**
+ * A titled list of clashes, showing the first few and a "Show all" button for
+ * the rest, so a day with 20 cleared clashes doesn't push everything else out
+ * of the panel.
+ *
+ * Inputs: `title`, e.g. "Clashes this clears (14)"; `intro`, one line saying
+ * what the list is; and the `ClashPairsProps` for the rows.
+ */
+function ClashPairList({ title, intro, ...rows }: ClashPairsProps & { title: string; intro: string }) {
+  const [showAll, setShowAll] = useState(false)
+  const hidden = rows.clashes.length - CLASH_LIST_PREVIEW
+  const shown = showAll || hidden <= 0 ? rows.clashes : rows.clashes.slice(0, CLASH_LIST_PREVIEW)
+  return (
+    <div className="flex flex-col gap-2">
+      <h3 className="text-sm font-medium">{title}</h3>
+      <p className="text-xs text-muted-foreground">{intro}</p>
+      <ClashPairs {...rows} clashes={shown} />
+      {hidden > 0 && (
+        <Button size="sm" variant="ghost" className="self-start" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Show fewer' : `Show all ${rows.clashes.length}`}
+        </Button>
+      )}
+    </div>
   )
 }
 
@@ -392,8 +522,9 @@ function nameList(names: string[]): string {
 
 /**
  * One ring's new running order, with where each moved class used to sit.
- * Only drawn when the result carries the orders (beta members); a locked
- * result names its rings in one line instead (see `nameList`).
+ * Drawn for every changed ring for beta members, and for the one sample ring
+ * of a locked result; a locked result names its other rings in one line
+ * instead (see `nameList`).
  *
  * Inputs: `ring`, the server's proposal for one ring; `name`, the organiser's
  * name for that ring, e.g. "Ring: 2"; `classByNumber`, every class on the day
@@ -421,7 +552,9 @@ function RingDiff({ ring, name, classByNumber }: { ring: RingReorder; name: stri
               <li key={n} className={`flex gap-2 ${moved ? '' : 'text-muted-foreground'}`}>
                 <span className="tabular-nums w-4 shrink-0 text-right">{i + 1}.</span>
                 <span className="min-w-0 flex-1 truncate">
-                  {cls ? `#${cls.numberLabel ?? cls.number} ${cls.name}` : `#${n}`}
+                  {/* Named as the board and the clash lists name it, e.g.
+                      "#43 Lge Agility C1–2". */}
+                  {cls ? classLabel(cls) : `#${n}`}
                 </span>
                 {moved && was >= 0 && (
                   <span className="shrink-0 text-muted-foreground">was {ordinal(was + 1)}</span>

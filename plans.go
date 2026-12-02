@@ -17,7 +17,7 @@ import (
 // the show_plans RLS policies apply exactly as they would for a direct client.
 func supabaseREST(method, path, token string, body io.Reader, extraHeaders map[string]string) (*http.Response, error) {
 	url := strings.TrimRight(os.Getenv("SUPABASE_URL"), "/") + "/rest/v1/" + path
-	
+
 	log.Printf("supabaseREST: %s %s", method, url)
 	req, err := http.NewRequest(method, url, body)
 	if err != nil {

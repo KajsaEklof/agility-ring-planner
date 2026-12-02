@@ -72,8 +72,8 @@ func TestOptimiseRemovesClashes(t *testing.T) {
 }
 
 // The free tier must see a real, honest headline — how many clashes this would
-// remove and which are unavoidable — while the orderings that deliver it stay
-// behind the gate.
+// remove, which ones, and which are unavoidable — and one ring's new order as a
+// sample, while every other ring's order stays behind the gate.
 func TestOptimiseGatesOrderingsNotNumbers(t *testing.T) {
 	day := realDay(t)
 
@@ -96,10 +96,27 @@ func TestOptimiseGatesOrderingsNotNumbers(t *testing.T) {
 		t.Fatalf("ring count differs: %d vs %d", len(free.Result.Rings), len(pro.Result.Rings))
 	}
 
+	// The cleared clashes are part of the honest headline, so free sees them all.
+	if len(free.Result.Cleared) != len(pro.Result.Cleared) {
+		t.Errorf("free tier saw %d cleared clashes, pro %d", len(free.Result.Cleared), len(pro.Result.Cleared))
+	}
+
+	// Exactly one changed ring, the sample, keeps its order for a free user.
+	if free.SampleRing == 0 {
+		t.Fatal("free tier response names no sample ring")
+	}
+	if pro.SampleRing != 0 {
+		t.Errorf("pro response names sample ring %d; pro sees every ring", pro.SampleRing)
+	}
+
 	proHasOrder := false
 	for i := range free.Result.Rings {
-		if free.Result.Rings[i].After != nil {
-			t.Errorf("ring %d leaked its new order to a free user", free.Result.Rings[i].RingNumber)
+		r := free.Result.Rings[i]
+		switch {
+		case r.RingNumber == free.SampleRing && r.After == nil:
+			t.Errorf("sample ring %d is missing its new order", r.RingNumber)
+		case r.RingNumber != free.SampleRing && r.After != nil:
+			t.Errorf("ring %d leaked its new order to a free user", r.RingNumber)
 		}
 		if free.Result.Rings[i].Before == nil && len(pro.Result.Rings[i].Before) > 0 {
 			t.Errorf("ring %d lost its current order", free.Result.Rings[i].RingNumber)
@@ -162,5 +179,57 @@ func TestOptimiseRequiresWeights(t *testing.T) {
 	_, resp := postOptimise(t, optimiseRequest{DayPlan: realDay(t), Timing: schedule.DefaultTiming()}, "pro")
 	if resp.Success {
 		t.Error("expected a request without weights to be rejected")
+	}
+}
+
+// sampleRing shows the changed ring that takes part in the most cleared
+// clashes, the first listed on a tie, and nothing when no ring changes.
+func TestSampleRing(t *testing.T) {
+	// clash builds a cleared clash between two rings; the class numbers don't
+	// matter to sampleRing.
+	clash := func(a, b int) schedule.Clash { return schedule.Clash{RingA: a, RingB: b} }
+	ring := func(n int, changed bool) schedule.RingReorder {
+		return schedule.RingReorder{RingNumber: n, Changed: changed}
+	}
+
+	cases := []struct {
+		name string
+		res  schedule.ReorderResult
+		want int
+	}{
+		{
+			name: "most cleared clashes wins",
+			res: schedule.ReorderResult{
+				Rings:   []schedule.RingReorder{ring(1, true), ring(2, true), ring(3, true)},
+				Cleared: []schedule.Clash{clash(1, 3), clash(2, 3), clash(1, 2)},
+			},
+			want: 1, // rings 1, 2 and 3 are in 2 each; ring 1 is listed first
+		},
+		{
+			name: "a ring in more clashes beats the first ring",
+			res: schedule.ReorderResult{
+				Rings:   []schedule.RingReorder{ring(1, true), ring(2, true), ring(3, true)},
+				Cleared: []schedule.Clash{clash(1, 3), clash(2, 3)},
+			},
+			want: 3,
+		},
+		{
+			name: "an unchanged ring is never the sample",
+			res: schedule.ReorderResult{
+				Rings:   []schedule.RingReorder{ring(1, false), ring(2, true)},
+				Cleared: []schedule.Clash{clash(1, 2), clash(1, 2)},
+			},
+			want: 2,
+		},
+		{
+			name: "nothing changed",
+			res:  schedule.ReorderResult{Rings: []schedule.RingReorder{ring(1, false)}},
+			want: 0,
+		},
+	}
+	for _, tc := range cases {
+		if got := sampleRing(&tc.res); got != tc.want {
+			t.Errorf("%s: sampleRing = %d, want %d", tc.name, got, tc.want)
+		}
 	}
 }
