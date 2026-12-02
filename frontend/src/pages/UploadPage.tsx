@@ -12,6 +12,7 @@ import { useCurrentPlan } from '@/lib/PlanContext'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { displayShowName } from '../lib/showName'
 import type { ShowPlan } from '../types'
+import ErrorMessage from '../components/ErrorMessage'
 
 interface Props {
   onPlanLoaded: (plan: ShowPlan) => void
@@ -293,13 +294,9 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                     aria-describedby={fileError ? 'ring-plan-file-error' : undefined}
                   />
                 </label>
-                {/* role="alert" makes screen readers read the message out as
-                    soon as it appears, since focus stays on the picker. */}
-                {fileError && (
-                  <p id="ring-plan-file-error" role="alert" className="text-sm text-destructive">
-                    {fileError}
-                  </p>
-                )}
+                {/* Read out as soon as it appears (ErrorMessage is an alert),
+                    since focus stays on the picker. */}
+                {fileError && <ErrorMessage id="ring-plan-file-error">{fileError}</ErrorMessage>}
               </Field>
 
               {/* Timing */}
@@ -368,12 +365,9 @@ export default function UploadPage({ onPlanLoaded }: Props) {
                 )}
               </p>
 
-              {/* role="alert": read out as soon as it appears. It sits directly
-                  above the button just pressed, so it is in view on a short
-                  laptop screen too. */}
-              {error && (
-                <p role="alert" className="text-sm text-destructive">{error}</p>
-              )}
+              {/* Sits directly above the button just pressed, so it is in
+                  view on a short laptop screen too. */}
+              {error && <ErrorMessage>{error}</ErrorMessage>}
 
               <Button
                 className="w-full"

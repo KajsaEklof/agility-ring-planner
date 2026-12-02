@@ -192,9 +192,8 @@ function NumberField({ label, value, min, max, onCommit, className }: NumberFiel
   return (
     <Field className={className}>
       <FieldLabel className="flex items-center gap-1">{label}</FieldLabel>
-      {/* aria-invalid tells screen readers the text isn't accepted. Its
-          styling is drawn in ink, overriding the UI kit's red: red is kept
-          for clashes (DESIGN.md, the Red Pen Rule). */}
+      {/* aria-invalid tells screen readers the text isn't accepted, and the
+          UI kit draws the box with an ink edge while it is. */}
       <Input
         type="number"
         inputMode="numeric"
@@ -203,7 +202,6 @@ function NumberField({ label, value, min, max, onCommit, className }: NumberFiel
         value={text}
         aria-invalid={!usable}
         aria-describedby={usable ? undefined : hintId}
-        className="aria-invalid:border-foreground aria-invalid:ring-foreground/20 dark:aria-invalid:border-foreground dark:aria-invalid:ring-foreground/20"
         onChange={e => {
           setText(e.target.value)
           const n = parse(e.target.value)

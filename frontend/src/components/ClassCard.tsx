@@ -1,4 +1,4 @@
-import { Pin, PinOff } from 'lucide-react'
+import { ClockAlert, Pin, PinOff } from 'lucide-react'
 import { useDraggable } from '@dnd-kit/core'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import type { ClassSlot } from '../types'
@@ -97,6 +97,16 @@ function WithTooltip({ text, children }: { text: string; children: React.ReactEl
 }
 
 /**
+ * The words for an overrun: a class pinned to start before the class before it
+ * in the ring can finish. Input: how many minutes too early, e.g. 15. Output:
+ * e.g. "Starts 15 min before the previous class can finish". Used for the
+ * tooltip and for screen readers, so both say the same thing.
+ */
+function overrunText(mins: number): string {
+  return `Starts ${mins} min before the previous class can finish`
+}
+
+/**
  * Holds a class at a fixed wall-clock time. Shown only on hover while the class
  * is floating with the sequence, and permanently once pinned — a pin changes how
  * the ring is timed, so it has to be visible at rest rather than on hover.
@@ -155,7 +165,7 @@ export function ClassCardDisplay({
   // tooltips off the great majority of the board.
   const timing = [
     isPinned ? `Pinned to ${slot.pinnedStart}` : null,
-    overrun > 0 ? `Starts ${overrun} min before the previous class can finish` : null,
+    overrun > 0 ? overrunText(overrun) : null,
   ].filter(Boolean).join(' · ')
 
   // What the clash is, in words. Falls back to the bare word when the sentence
@@ -203,17 +213,23 @@ export function ClassCardDisplay({
 
   // One border colour, chosen by priority, so two border-colour classes never
   // compete (Tailwind would then pick by stylesheet order, not by intent).
-  // A clash is the pen red; a pin that cannot be honoured is the next most
-  // urgent and keeps the generic error red (it is not a clash); then a plain
-  // pin; then the resting grey. The height is shown by the height tag (or a
-  // sliver's fill), never by the border, so this never touches the height cue.
+  // A clash is the pen red; a pin that cannot be honoured (an overrun) is the
+  // next most urgent and is ink, never red, because it is not a clash
+  // (DESIGN.md, the Red Pen Rule); then a plain pin; then the resting grey.
+  // The height is shown by the height tag (or a sliver's fill), never by the
+  // border, so this never touches the height cue.
   const borderColour = isClash
     ? 'border-clash'
     : overrun > 0
-      ? 'border-destructive'
+      ? 'border-foreground'
       : isPinned
         ? 'border-primary'
         : 'border-border'
+
+  // How thick the border is. A clash and an overrun both get 2px, so each
+  // stands out from a plain pinned card (1px ink); colour, the clash tint and
+  // the clock icon then tell the two apart.
+  const borderWidth = isClash || overrun > 0 ? 'border-2' : 'border'
 
   // Secondary text (grade, entries, times). The grey `muted-foreground` is 3.9:1
   // on the pale red tint of a clash card, under the 4.5:1 that WCAG AA asks of
@@ -242,15 +258,18 @@ export function ClassCardDisplay({
             focusClass,
             // A clash adds a full 2px pen border and diagonal pen hatching
             // over the height fill, so the clash does not depend on colour
-            // alone and the height still shows through it. A pin or an
-            // overrun takes over the border too; at rest the border stays the
-            // height colour from `sliver-tone`.
-            isClash ? 'border-2 clash-hatch' : '',
+            // alone and the height still shows through it. An overrun gets a
+            // 2px ink border. A pin or an overrun takes over the border
+            // colour too; at rest the border stays the height colour from
+            // `sliver-tone`.
+            borderWidth === 'border-2' ? 'border-2' : '',
+            isClash ? 'clash-hatch' : '',
             borderColour === 'border-border' ? '' : borderColour,
           ].join(' ')}
         >
           {/* A sliver has no room for text, so say it for screen readers. */}
           {isClash && <span className="sr-only">{clashText}</span>}
+          {overrun > 0 && <span className="sr-only">{overrunText(overrun)}</span>}
           {/* Invisible, but covers the whole bar so it can still be clicked
               or reached by keyboard. */}
           {move && <MoveMenu classLabel={classLabel(cls)} showLabel={false} clashSentence={clashSentence} {...move} />}
@@ -266,7 +285,7 @@ export function ClassCardDisplay({
         // `@container/card` makes this card a size container named "card",
         // so rows inside it can respond to its width (see the entries count).
         '@container/card group/card relative h-full overflow-hidden rounded-md text-xs transition-opacity',
-        isClash ? 'border-2' : 'border',
+        borderWidth,
         pad,
         emphasisClass,
         focusClass,
@@ -296,6 +315,16 @@ export function ClassCardDisplay({
               narrow column keeps room for the class name; shorter cards have no
               spare row and keep it here. */}
           {isClash && density !== 'full' && <ClashTag className="shrink-0">Clash</ClashTag>}
+          {/* An overrun: a clock with "!" beside the pin it comes from. The
+              hover tooltip says it in words ("Starts 15 min before the
+              previous class can finish"); the hidden span says it to screen
+              readers, which don't get tooltips. */}
+          {overrun > 0 && (
+            <>
+              <ClockAlert size={12} className="shrink-0 text-foreground" aria-hidden="true" />
+              <span className="sr-only">{overrunText(overrun)}</span>
+            </>
+          )}
           {onTogglePin && <PinToggle isPinned={isPinned} onToggle={onTogglePin} />}
           {/* A tiny card (a 6–13 minute class) has this one row only, and a
               chip that is always there would cut the class name down to
