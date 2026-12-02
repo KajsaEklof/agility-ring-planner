@@ -238,16 +238,24 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                       onChange={() => setPicked(option.presets[0])}
                       className="accent-primary"
                     />
-                    <span className="tabular-nums font-medium w-20 shrink-0">
-                      {option.result.clashesAfter} clash{option.result.clashesAfter !== 1 ? 'es' : ''}
+                    {/* The three pieces wrap as whole phrases (`flex-wrap`,
+                        each `whitespace-nowrap`): on a phone the end label
+                        drops to its own line, right-aligned (`ml-auto`),
+                        instead of "days 9% shorter" breaking over three. */}
+                    <span className="flex flex-1 min-w-0 flex-wrap items-baseline gap-x-3 gap-y-0.5">
+                      <span className="tabular-nums font-medium w-20 shrink-0 whitespace-nowrap">
+                        {option.result.clashesAfter} clash{option.result.clashesAfter !== 1 ? 'es' : ''}
+                      </span>
+                      <span className="tabular-nums text-muted-foreground whitespace-nowrap">
+                        {waitingLabel(option.result)}
+                      </span>
+                      {i === 0 && (
+                        <span className="ml-auto text-xs text-muted-foreground whitespace-nowrap">Fewest clashes</span>
+                      )}
+                      {i === options.length - 1 && (
+                        <span className="ml-auto text-xs text-muted-foreground whitespace-nowrap">Shortest days</span>
+                      )}
                     </span>
-                    <span className="tabular-nums text-muted-foreground flex-1">
-                      {waitingLabel(option.result)}
-                    </span>
-                    {i === 0 && <span className="text-xs text-muted-foreground">Fewest clashes</span>}
-                    {i === options.length - 1 && (
-                      <span className="text-xs text-muted-foreground">Shortest days</span>
-                    )}
                   </label>
                 )
               })}
@@ -258,7 +266,11 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
             <>
               {/* Headline — shown to everyone, including free accounts, so the
                   number quoted is honest rather than a tease. */}
-              <div className="rounded-lg border p-3 flex flex-col gap-3">
+              {/* Square-edged, like every box in the panel you can't click:
+                  in this app a rounded corner means "you can click this"
+                  (DESIGN.md, Shapes); the plan options above are rounded
+                  because they are buttons. */}
+              <div className="border p-3 flex flex-col gap-3">
                 <div className="flex items-baseline gap-2">
                   <span className="text-2xl font-semibold tabular-nums">
                     {result.clashesBefore} → {result.clashesAfter}
@@ -399,9 +411,11 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
               {/* The gate, after the evidence: what the beta adds is every
                   ring's order and applying it all at once, not the proof. */}
               {locked && changedRings.length > 0 && (
-                <div className="rounded-lg border border-dashed p-3 flex flex-col gap-2">
-                  <p className="text-sm flex items-center gap-2 font-medium">
-                    <Lock size={14} aria-hidden="true" /> Apply it to every ring with the beta
+                <div className="border border-dashed p-3 flex flex-col gap-2">
+                  {/* items-start + mt-0.5: the lock stays beside the first
+                      line when the title wraps on a phone. */}
+                  <p className="text-sm flex items-start gap-2 font-medium">
+                    <Lock size={14} className="mt-0.5 shrink-0" aria-hidden="true" /> Apply it to every ring with the beta
                   </p>
                   <p className="text-sm text-muted-foreground">
                     Beta members see every ring&apos;s new order and apply them all in one click. Undo puts
@@ -460,11 +474,14 @@ interface ClashPairsProps {
  */
 function ClashPairs({ clashes, classText, ringName, dashed = false }: ClashPairsProps) {
   return (
-    <ul className="flex flex-col gap-1.5">
+    // One square-edged box with a hairline between rows (`divide-y`), rather
+    // than a box per clash: a list of eleven boxes reads heavier than the
+    // clashes it lists.
+    <ul className={`border divide-y ${dashed ? 'border-dashed divide-dashed' : ''}`}>
       {clashes.map((c) => (
         <li
           key={`${c.ringA}-${c.classA}-${c.ringB}-${c.classB}`}
-          className={`rounded-md border p-2.5 text-xs flex flex-col gap-0.5 ${dashed ? 'border-dashed' : ''}`}
+          className="px-2.5 py-2 text-xs flex flex-col gap-0.5"
         >
           <span>
             <span className="font-medium">{classText(c.classA)}</span>
@@ -499,7 +516,9 @@ function ClashPairList({ title, intro, ...rows }: ClashPairsProps & { title: str
       <p className="text-xs text-muted-foreground">{intro}</p>
       <ClashPairs {...rows} clashes={shown} />
       {hidden > 0 && (
-        <Button size="sm" variant="ghost" className="self-start" onClick={() => setShowAll((v) => !v)}>
+        // `-ml-2.5` pulls the button left by its own padding, so its words
+        // line up with the list's left edge instead of sitting indented.
+        <Button size="sm" variant="ghost" className="self-start -ml-2.5" onClick={() => setShowAll((v) => !v)}>
           {showAll ? 'Show fewer' : `Show all ${rows.clashes.length}`}
         </Button>
       )}
@@ -533,7 +552,7 @@ function nameList(names: string[]): string {
 function RingDiff({ ring, name, classByNumber }: { ring: RingReorder; name: string; classByNumber: Map<number, Class> }) {
   const { after, before } = ring
   return (
-    <div className="rounded-md border p-2.5 flex flex-col gap-1.5">
+    <div className="border p-2.5 flex flex-col gap-1.5">
       <p className="text-sm font-medium">
         {name}
         {/* `exact` is false when the ring had too many classes for every

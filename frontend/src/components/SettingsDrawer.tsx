@@ -6,12 +6,13 @@ import {
   SheetHeader,
   SheetTitle,
 } from '@/components/ui/sheet'
-import { CircleAlert, Info } from 'lucide-react'
+import { Info } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import type { TimingConfig } from '../types'
+import ErrorMessage from './ErrorMessage'
 
 /**
  * Props for `SettingsDrawer`.
@@ -124,7 +125,8 @@ export default function SettingsDrawer({ open, onClose, timing, onChange }: Prop
               />
             )}
 
-            <div className="rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+            {/* Square-edged: a note, not a control (DESIGN.md, Shapes). */}
+            <div className="bg-muted px-3 py-2 text-xs text-muted-foreground">
               <span className="font-medium text-foreground">Defaults: </span>
               90s agility · 60s other · 5 min walk · 10 min change
             </div>
@@ -210,10 +212,9 @@ function NumberField({ label, value, min, max, onCommit, className }: NumberFiel
         onBlur={() => setText(String(value))}
       />
       {!usable && (
-        <p id={hintId} className="flex items-center gap-1.5 text-sm font-bold">
-          <CircleAlert className="size-4 shrink-0" aria-hidden="true" />
+        <ErrorMessage id={hintId}>
           Enter a whole number from {min} to {max}. Until then the plan keeps {value}.
-        </p>
+        </ErrorMessage>
       )}
     </Field>
   )

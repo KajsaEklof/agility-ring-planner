@@ -147,7 +147,9 @@ export default function PlansPage({ onPlanLoaded }: Props) {
       {/* Upsell card for anonymous users */}
       {isAnon && (
         <Card className="border-dashed">
-          <CardContent className="flex items-center justify-between py-4 gap-4">
+          {/* Side by side from 640px (`sm:`); on a phone the button goes
+              under the words, so the title isn't squeezed onto three lines. */}
+          <CardContent className="flex flex-col items-start gap-4 py-4 sm:flex-row sm:items-center sm:justify-between">
             <div className="flex items-start gap-3">
               <Sparkles className="h-5 w-5 text-muted-foreground mt-0.5 shrink-0" />
               <div>
