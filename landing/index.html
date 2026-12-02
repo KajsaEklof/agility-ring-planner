@@ -307,9 +307,66 @@
       .zig-r { margin-left: auto; }
       .steps .zig { --zig-w: 42rem; }
       /* Obstacle 1 sits on the left with its circle in the left gutter, the
-         start of the route. The space to its right is kept for a short video
-         of the app at work. */
+         start of the route. */
       .hero { --zig-w: 48rem; margin-right: auto; padding: 2rem 2.25rem 2.25rem; }
+      /* The hero row: obstacle 1's ground with the video of the app at work
+         directly below it, at the full width of the course (about 1170px
+         on a 1440px laptop screen). Side by side the video could only be
+         about 600px wide, too small to read the app's class cards and
+         clash marks. The row carries data-path-ground, so the course path
+         treats the whole row as obstacle 1's ground and runs down the left
+         margin past the video before it swings across to obstacle 2. */
+      .hero-row { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.5rem; }
+
+      /* ── The demo video ──────────────────────────────────────────────────
+         A short silent screen recording of the real app (the clashes on
+         the board, a moved class, auto-order, export), set on its own panel ground
+         like an obstacle, so its caption is on solid colour too.
+         It plays muted and on a loop, and the Pause button stops it
+         (WCAG 2.2.2: anything that moves for more than five seconds needs a
+         way to stop it). Visitors who have asked their device for reduced
+         motion (the prefers-reduced-motion setting) get a still screenshot
+         instead, and the video only plays if they press Play.
+         The figure's data-state attribute, set by the script at the foot of
+         the page, picks what shows:
+         - "still": the screenshot (reduced motion, before Play is pressed);
+         - "playing" or "paused": the video.
+         Without JavaScript the video shows with the browser's own controls
+         and never starts by itself. */
+      /* The full width of the course, like the title block further down.
+         The padding is a thin 0.75rem mat, so nearly all of the ground is
+         video. */
+      .demo { margin: 0; width: 100%; background: var(--panel); padding: 0.75rem; outline: 1px solid var(--ground-edge); outline-offset: -1px; display: grid; gap: 0.6rem; }
+      /* The screen: a 1.5px ink edge, like the file cards, so the recording
+         reads as a printed sheet clipped to the plan. aspect-ratio reserves
+         the video's exact shape (1280 by 732 pixels) before it loads, so
+         nothing below it jumps, and object-fit: contain keeps the slightly
+         shorter screenshot (1280 by 712) whole inside the same box. */
+      .demo-screen { border: 1.5px solid var(--ink); aspect-ratio: 1280 / 732; background: var(--paper); overflow: hidden; }
+      .demo-screen video, .demo-screen img { display: block; width: 100%; height: 100%; object-fit: contain; }
+      .demo-still { display: none; }
+      .js .demo[data-state="still"] .demo-still { display: block; }
+      .js .demo[data-state="still"] video { display: none; }
+      .demo-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 1rem; }
+      /* Play and Pause: a control, so a 2px ink outline (DESIGN.md: controls
+         at 2px) on the panel, never yellow. Kept small so it never competes
+         with the video: 2rem (32px) tall, above the 24px minimum target size
+         of WCAG 2.5.8. The icon and the word swap with the state: a
+         triangle and "Play video", or two bars and "Pause video". */
+      .demo-toggle {
+        display: inline-flex; align-items: center; gap: 0.35rem; min-height: 2rem; padding: 0.25rem 0.6rem;
+        font: 700 0.9375rem/1 "Atkinson Hyperlegible", sans-serif; color: var(--ink); background: var(--panel);
+        border: 2px solid var(--ink); border-radius: 6px; cursor: pointer;
+      }
+      .demo-toggle svg.icon { width: 0.95rem; height: 0.95rem; }
+      .demo-toggle[hidden] { display: none; }
+      .demo-toggle .pause, .demo[data-state="playing"] .demo-toggle .play { display: none; }
+      .demo[data-state="playing"] .demo-toggle .pause { display: block; }
+      /* The text version of the video (WCAG 1.2.1: a silent video needs a
+         text alternative): a native <details>, closed until asked for. */
+      .demo-transcript summary { cursor: pointer; font-weight: 700; font-size: 0.9375rem; min-height: 2rem; display: inline-flex; align-items: center; gap: 0.35rem; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.2em; }
+      .demo-transcript summary:hover { text-decoration-color: var(--pen); }
+      .demo-transcript ol { margin: 0.25rem 0 0.5rem; padding-left: 1.4rem; display: grid; gap: 0.35rem; font-size: 1rem; max-width: 40rem; }
       /* Number circles beside the grounds (tablet and desktop). Each circle
          sits in the blank margin next to its ground's top corner, on the
          side the zigzag leaves empty: left of a .zig-r ground and of
@@ -502,7 +559,7 @@
         /* Number circle above the text instead of beside it, so the text
            gets the full width of a phone screen. */
         .obstacle { grid-template-columns: minmax(0, 1fr); gap: 0.6rem; }
-        .zig, .hero { padding: 1.1rem; }
+        .zig, .hero, .demo { padding: 1.1rem; }
         .title-block > div { padding: 1.25rem 1.1rem; }
         .lead { font-size: 1.1rem; }
         .phone-note { display: block; }
@@ -547,9 +604,13 @@
       </header>
 
       <main id="main">
-        <!-- The course: obstacles 1 to 3. The space beside obstacle 1 is
-             kept for a short video of the app at work. -->
+        <!-- The course: obstacles 1 to 3, with the video of the app at work
+             below obstacle 1. -->
         <section class="course" id="course" aria-labelledby="hero-title">
+          <!-- data-path-ground: the course path's script measures this whole
+               row (ground plus video) as obstacle 1's ground, so the dashed
+               line runs down past the video rather than through it. -->
+          <div class="hero-row" data-path-ground>
           <div class="obstacle zig hero" id="hero">
             <span class="num" data-step aria-hidden="true">1</span>
             <div class="body">
@@ -571,12 +632,61 @@
             </div>
           </div>
 
+            <!-- The demo video. Files live in landing/video/:
+                 - demo.webm (VP9, about 1.9 MB) for browsers that play WebM,
+                   listed first so they take the smaller file;
+                 - demo.mp4 (H.264, about 2.7 MB) for the rest, e.g. older Safari;
+                 - demo-poster.jpg, the video's first frame, shown while it loads;
+                 - demo-still.jpg, the screenshot shown instead of the video
+                   under reduced motion.
+                 muted + playsinline are what browsers require before they
+                 let a video start by itself (playsinline stops iPhones going
+                 full screen). The recording has no sound at all. The script
+                 at the foot of the page removes `controls` and starts it;
+                 without JavaScript the native controls stay and it waits.
+                 preload="none" fetches nothing until it plays, so a visitor
+                 who never plays it never downloads it. -->
+            <!-- aria-label names the figure for screen readers, since it has
+                 no visible caption sentence; the "What the video shows"
+                 list carries the detail. -->
+            <figure class="demo" id="demo" data-state="paused" aria-label="Demo video of Agility Ring Planner">
+              <div class="demo-screen">
+                <video muted loop playsinline controls preload="none" poster="video/demo-poster.jpg" aria-describedby="demo-steps">
+                  <source src="video/demo.webm" type="video/webm" />
+                  <source src="video/demo.mp4" type="video/mp4" />
+                </video>
+                <img class="demo-still" src="video/demo-still.jpg" width="1280" height="712" loading="lazy" alt="The Agility Ring Planner board for a demo show: four rings side by side, each class with its height, grade and start time. Classes that clash are outlined in red and marked Clash, and the toolbar counts 9 clashes." />
+              </div>
+              <figcaption>
+                <div class="demo-controls">
+                  <!-- Hidden until the script runs, since only the script can
+                       play and pause. Its word is read out as the button's
+                       name, e.g. "Pause video, button". -->
+                  <button type="button" class="demo-toggle" id="demo-toggle" hidden>
+                    <svg class="icon play" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5v14l11-7Z"/></svg>
+                    <svg class="icon pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14M16 5v14"/></svg>
+                    <span class="demo-toggle-label">Play video</span>
+                  </button>
+                  <details class="demo-transcript">
+                    <summary>What the video shows</summary>
+                    <ol id="demo-steps">
+                      <li>A demo show's ring plan is open on the board: four rings side by side, with 9 clashes marked in red.</li>
+                      <li>One class is dragged to a new place in its ring, and the count drops to 6 clashes.</li>
+                      <li>Auto-order offers three running orders. The one that keeps the day the same length clears all 6 clashes, and it is applied with Undo still to hand. The app notes that withdrawals and other changes on the day can still cause new clashes.</li>
+                      <li>The plan is saved and exported as an Agility Plaza spreadsheet, ready to import back in.</li>
+                    </ol>
+                  </details>
+                </div>
+              </figcaption>
+            </figure>
+          </div>
+
           <div class="steps">
             <div class="obstacle zig zig-r">
               <span class="num" data-step aria-hidden="true">2</span>
               <div class="body">
                 <h2>Move a class, watch the day change</h2>
-                <p>Drag a class up, down or into another ring. Every start time after it shifts, and clashes are recalculated with each move.</p>
+                <p>Drag a class up, down or into another ring, or press its Move button and choose where it goes. Every start time after it shifts, and clashes are recalculated with each move.</p>
               </div>
             </div>
 
@@ -596,7 +706,7 @@
             <span class="num" data-step aria-hidden="true">4</span>
             <div class="body">
               <h2 id="export-title">Send the same file back to Agility Plaza</h2>
-              <p>Upload the original spreadsheet as it is. No reformatting, no retyping. When you are happy, Agility Ring Planner hands back the same Agility Plaza file with your new class order, ready to import back in.</p>
+              <p>Upload the original spreadsheet as it is. No reformatting, no retyping. When you are happy, Agility Ring Planner hands back the same Agility Plaza file with your new class order, ready to import back in. Nothing changes in Agility Plaza until you do.</p>
               <div class="file-pair">
                 <div class="file">
                   <strong>Ring plan from Agility Plaza</strong>
@@ -651,7 +761,7 @@
                     <!-- One plain line first, made only from the full text
                          below, for readers who want the short answer. -->
                     <p><strong>In short: Agility Ring Planner reads your spreadsheet to build the timings, then throws the file away. Only plans you save with an account are kept, and you can delete them at any time.</strong></p>
-                    <p>Agility Ring Planner reads the spreadsheet you upload to build your show schedule. The file itself is not kept. If you save the plan with an account, the schedule built from it is stored so you can come back to it and edit it. A saved plan typically contains ring numbers, class names, run counts, start times and judge details. It isn't used for anything else, it isn't sold, and it's shared only with the service providers needed to run the app.</p>
+                    <p>Agility Ring Planner reads the spreadsheet you upload to build your show schedule. The file itself is not kept. If you save the plan with an account, the schedule built from it is stored so you can come back to it and edit it. A saved plan typically contains ring numbers, class names, run counts, start times and judge details, plus the contents of the Overview tab and every Agility Plaza class ID. Those are what let the export write a fresh file in the same Agility Plaza layout. It isn't used for anything else, it isn't sold, and it's shared only with the service providers needed to run the app.</p>
                     <p>Saved plans are stored with Supabase, the database provider, in West EU (Ireland). They are protected in transit using HTTPS and encrypted at rest by Supabase. There's no additional encryption on the plan contents, so please don't upload anything you wouldn't want held on a standard cloud service, such as bank details. Only your account can see your saved plans, and only the person who runs Agility Ring Planner can reach the underlying database.</p>
                     <p>A saved plan is kept until you delete it. You can delete a plan at any time from <strong>Saved plans</strong> in the app, or email <a href="mailto:info@agilityringplanner.com">info@agilityringplanner.com</a> to have it deleted for you. Deleted plans are removed from the live systems straight away and cannot be restored.</p>
                     <p>If your spreadsheet includes personal information about other people, such as judges' or competitors' names, you're responsible for having a proper basis to share it with Agility Ring Planner, which handles it only on your instructions. Contact <a href="mailto:info@agilityringplanner.com">info@agilityringplanner.com</a> with any questions or to exercise your data protection rights.</p>
@@ -787,7 +897,9 @@
         const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left - ox, right: r.right - ox, top: r.top - oy, bottom: r.bottom - oy, cx: (r.left + r.right) / 2 - ox, cy: (r.top + r.bottom) / 2 - oy }; };
         const steps = [...document.querySelectorAll('[data-step]')];
         const stops = steps.map(box);
-        const grounds = steps.map((el) => box(el.closest('.zig') || el));
+        // A circle's ground is the nearest block marked data-path-ground
+        // (obstacle 1's row, which also holds the video), else its .zig panel.
+        const grounds = steps.map((el) => box(el.closest('[data-path-ground]') || el.closest('.zig') || el));
         const avoid = [...document.querySelectorAll('[data-path-avoid]')].map(box);
         const rail = stops[0].cx;
         const gap = 7;
@@ -923,6 +1035,51 @@
       }
       window.addEventListener('hashchange', openFromHash);
       openFromHash();
+
+      // ── Demo video ──────────────────────────────────────────────────────
+      /*
+        Plays the silent demo on a loop below obstacle 1, with one button
+        to pause and play it. The figure's data-state attribute ("still",
+        "playing" or "paused") tells the CSS what to show:
+        - Reduced motion (prefers-reduced-motion: reduce, a setting in the
+          visitor's operating system) starts in "still": the screenshot
+          shows and nothing downloads until they press Play.
+        - Otherwise it starts playing. Browsers may still refuse to start a
+          video by themselves (e.g. a phone in low-power mode); play() then
+          fails, and it waits in "paused" with its poster frame showing.
+        - Turning reduced motion on while it plays pauses it.
+      */
+      const demo = document.getElementById('demo');
+      const demoVideo = demo.querySelector('video');
+      const demoToggle = document.getElementById('demo-toggle');
+      const demoLabel = demoToggle.querySelector('.demo-toggle-label');
+      const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+      /** Records the state on the figure and words the button to match:
+          "Pause video" while it plays, "Play video" otherwise. */
+      function setDemo(state) {
+        demo.dataset.state = state;
+        demoLabel.textContent = state === 'playing' ? 'Pause video' : 'Play video';
+      }
+      /** Starts the video. play() returns a Promise (a value that settles
+          later): it resolves once playback starts and rejects if the
+          browser refuses, which is why both outcomes set the state. */
+      function playDemo() {
+        // Shown first, because a video hidden with display: none never plays.
+        setDemo('paused');
+        demoVideo.play().then(() => setDemo('playing'), () => setDemo('paused'));
+      }
+      // The script runs, so swap the browser's controls for the one button.
+      demoVideo.removeAttribute('controls');
+      demoToggle.hidden = false;
+      demoToggle.addEventListener('click', () => {
+        if (demo.dataset.state === 'playing') { demoVideo.pause(); setDemo('paused'); }
+        else playDemo();
+      });
+      calm.addEventListener('change', () => {
+        if (calm.matches && demo.dataset.state === 'playing') { demoVideo.pause(); setDemo('paused'); }
+      });
+      if (calm.matches) setDemo('still');
+      else playDemo();
 
       // Redraw the course path whenever anything changes the sheet's size:
       // the window, fonts finishing loading, or an FAQ answer opening. A
