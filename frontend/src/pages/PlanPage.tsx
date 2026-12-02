@@ -131,7 +131,12 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
       showProGate(json.error)
       return null
     }
-    if (!json.success) throw new Error(json.error ?? 'Save failed')
+    if (!json.success) {
+      // The server's own text can be technical (e.g. "supabase error: …"), so
+      // it goes to the browser console for debugging, not to the organiser.
+      console.error('Save failed', json.error)
+      throw new Error(`The plan wasn't saved: the planner had a problem just now. Please try again in a minute.`)
+    }
     // A first save (POST) returns the new id; later saves (PATCH) keep the one
     // we already have. `plan` here is the object captured when the save began.
     const savedId: string = id ?? json.id
@@ -146,7 +151,13 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
     try {
       const id = await persistPlan('export')
       if (!id) return
-      const res = await authFetch(`/api/plans/${id}/export`, { method: 'POST' })
+      let res: Response
+      try {
+        res = await authFetch(`/api/plans/${id}/export`, { method: 'POST' })
+      } catch {
+        // No answer at all, e.g. offline. The plan itself was saved just now.
+        throw new Error(`Couldn't download the file: Agility Ring Planner can't be reached. Your plan is saved; check your internet connection and press Export again.`)
+      }
       if (!res.ok) {
         const json = await res.json().catch(() => null)
         console.error('Export failed', res.status, json)
@@ -154,18 +165,24 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
           showProGate(json.error)
           return
         }
-        throw new Error(json?.error ?? 'Export failed')
+        throw new Error(`Couldn't make the Agility Plaza file just now. Your plan is saved; please press Export again in a minute.`)
       }
+      const fileName = exportFileName(plan.showName)
       const blob = await res.blob()
       const url = URL.createObjectURL(blob)
       const a = document.createElement('a')
       a.href = url
-      a.download = 'ring-plan.xlsx'
+      a.download = fileName
       a.click()
       URL.revokeObjectURL(url)
-      toast.success('ring-plan.xlsx downloaded')
+      // The end of the job: say what was downloaded, what state the plan is in,
+      // and the one step left. Longer than a routine toast so it can be read.
+      toast.success(`“${fileName}” downloaded`, {
+        description: `${clashSummary(plan)} Next, import the file back into Agility Plaza.`,
+        duration: 12000,
+      })
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : 'Export failed')
+      toast.error(e instanceof Error ? e.message : 'Export failed. Please try again.')
     } finally {
       setTimeout(() => setExporting(false), 500) // keep button disabled briefly to prevent double-clicks
     }
@@ -255,6 +272,39 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
       />
     </Tabs>
   )
+}
+
+/**
+ * The name the exported spreadsheet is saved under: the show's name plus
+ * "ring plan", e.g. "Kelluki September Show ring plan.xlsx", so it is easy to
+ * find in Downloads and to tell apart from the file that was imported. Without
+ * a show name it is "ring-plan.xlsx".
+ *
+ * Characters that Windows or macOS refuse in file names (\ / : * ? " < > |)
+ * become spaces, and runs of spaces collapse to one.
+ */
+function exportFileName(showName: string | undefined): string {
+  const safe = (showName ?? '').replace(/[\\/:*?"<>|]/g, ' ').replace(/\s+/g, ' ').trim()
+  return safe ? `${safe} ring plan.xlsx` : 'ring-plan.xlsx'
+}
+
+/**
+ * One sentence on the clashes left in the plan, for the export message.
+ *
+ * Examples:
+ * - "No clashes left in the plan." (it never says the show will be clash-free:
+ *   withdrawals and changes on the day can still cause clashes)
+ * - "3 clashes left, on Thu 10 Sep."
+ * - "14 clashes left, on Thu 10 Sep and Sun 13 Sep."
+ */
+function clashSummary(plan: ShowPlan): string {
+  const days = plan.dayPlans.filter(d => (d.clashes?.length ?? 0) > 0)
+  const total = days.reduce((n, d) => n + d.clashes.length, 0)
+  if (total === 0) return 'No clashes left in the plan.'
+  const labels = days.map(d => shortDayLabel(d.date))
+  // "a, b and c": every label but the last joined by commas, then "and".
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(', ')} and ${labels.at(-1)}` : labels[0]
+  return `${total} clash${total === 1 ? '' : 'es'} left, on ${list}.`
 }
 
 /**

@@ -1,6 +1,6 @@
 import { useState, useEffect, useEffectEvent, useMemo, useRef } from 'react'
 import { toast } from 'sonner'
-import { CircleCheck, Coffee, History, PanelBottom, PanelRight, PlusCircle, Redo2, Sparkles, Undo2 } from 'lucide-react'
+import { CircleCheck, Coffee, History, PanelBottom, PanelRight, PlusCircle, Redo2, Undo2, WandSparkles } from 'lucide-react'
 import {
   DndContext,
   DragOverlay,
@@ -932,12 +932,14 @@ export default function DayPlanView({ day, timing, onDayChange, history, onGoToH
           </>
         )}
 
-        {/* Sits beside the clash count because that is the number it moves. */}
+        {/* Sits beside the clash count because that is the number it moves.
+            The wand says it works out a new order for you; the word beside
+            it says what. */}
         <Button
           variant={totalClashes > 0 ? 'default' : 'outline'}
           onClick={() => setAutoOrderOpen(true)}
         >
-          <Sparkles aria-hidden="true" />
+          <WandSparkles aria-hidden="true" />
           Auto-order
         </Button>
 

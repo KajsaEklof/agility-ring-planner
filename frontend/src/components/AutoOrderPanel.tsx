@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { toast } from 'sonner'
 import { useMutation } from '@tanstack/react-query'
-import { Check, Lock, Sparkles, TriangleAlert, Undo2 } from 'lucide-react'
+import { Check, Clock, Lock, Undo2, WandSparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   Sheet,
@@ -36,6 +36,16 @@ const DEFAULT_PRESET: OrderingPreset = 'balanced'
 // paid for. The dialog's own title and text say it is free and how to join,
 // so this line only names what was blocked.
 const AUTO_ORDER_GATE_MESSAGE = 'Applying an auto-order needs beta access.'
+
+// Shown when the options couldn't be worked out: no answer from the server, or
+// an error from it. The server's own text (e.g. "Optimise failed (500)") goes
+// to the browser console, not to the organiser.
+const SOLVE_FAILED_MESSAGE =
+  "Couldn't work out a new order just now. Check your internet connection, then close Auto-order and open it again."
+// A fixed toast id, so a second failure replaces the toast already showing
+// instead of stacking an identical one (the panel can solve twice in a row,
+// e.g. under React's development mode, which runs effects twice on purpose).
+const SOLVE_FAILED_TOAST = 'auto-order-failed'
 
 interface PlanOption {
   /** The weighting that produced this plan; other weightings that produced the same plan are folded in. */
@@ -86,11 +96,16 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
   const solve = useMutation({
     mutationFn: (against: DayPlan) =>
       Promise.all(PRESETS.map((preset) => optimiseDay(against, timing, { preset }))),
-    onError: (err) =>
-      toast.error(err instanceof Error ? err.message : 'Could not reach the server'),
+    onError: (err) => {
+      console.error('Auto-order failed', err)
+      toast.error(SOLVE_FAILED_MESSAGE, { id: SOLVE_FAILED_TOAST })
+    },
     onSuccess: (responses) => {
       const failed = responses.find((r) => !r.success)
-      if (failed) toast.error(failed.error ?? 'Could not work out an order')
+      if (failed) {
+        console.error('Auto-order failed', failed.error)
+        toast.error(SOLVE_FAILED_MESSAGE, { id: SOLVE_FAILED_TOAST })
+      }
     },
   })
 
@@ -141,17 +156,28 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
 
   const removed = result ? result.clashesBefore - result.clashesAfter : 0
 
+  // The organiser's own ring names, e.g. "Ring: 1" or "Main ring", looked up
+  // by ring number; the server's results carry only the number.
+  const ringNames = new Map(day.rings.map((ring) => [ring.number, ring.name] as const))
+  const ringName = (n: number) => ringNames.get(n) || `Ring ${n}`
+
   return (
     <Sheet open onOpenChange={(o) => { if (!o) onClose() }}>
       <SheetContent side="right" className="w-full sm:max-w-md flex flex-col">
         <SheetHeader>
           <SheetTitle className="flex items-center gap-2">
-            <Sparkles size={16} className="text-primary" />
+            {/* A wand: the panel works out the new order for you. Same icon
+                as the toolbar's Auto-order button. */}
+            <WandSparkles size={16} aria-hidden="true" />
             Auto-order rings
           </SheetTitle>
+          {/* Finish times are kept by the reorder (docs/adr/0006), with two
+              exceptions the panel lists under the numbers: a course split
+              across the ring is run together, or the lunch break no longer
+              fits (or now fits) where it was. */}
           <SheetDescription>
-            Reorders classes within each ring. Ring assignments, judges, entry totals and
-            finish times never change.
+            Changes only the order of classes within each ring. Every class stays in its ring,
+            with the same judge and entries. Each ring finishes at the same time unless noted below.
           </SheetDescription>
         </SheetHeader>
 
@@ -162,8 +188,8 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
 
           {responses && options.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              Nothing to change — no reordering of this day beats the current plan on clashes or
-              waiting time.
+              Nothing to change: no other order for this day has fewer clashes or shorter
+              competitor days than the current plan.
             </p>
           )}
 
@@ -173,8 +199,8 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
             <fieldset className="flex flex-col gap-1.5" disabled={applied}>
               <legend className="text-sm font-medium mb-1">Choose a plan</legend>
               <p className="text-xs text-muted-foreground mb-1">
-                Fewer clashes spread each dog&apos;s classes further apart, so competitors wait longer
-                between runs.
+                A competitor&apos;s day runs from the first class for their dog&apos;s height and grade
+                to the last. Fewer clashes spread those classes further apart, so days get longer.
                 {applied && ' Undo to choose a different plan.'}
               </p>
               {options.map((option, i) => {
@@ -223,11 +249,16 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                   </span>
                 </div>
                 <p className="text-sm text-muted-foreground">
+                  {/* Said about the chosen plan only: another option in the
+                      list may remove more, and one trading clashes for
+                      shorter days may add some. */}
                   {removed > 0
                     ? `Removes ${removed} clash${removed !== 1 ? 'es' : ''}.`
-                    : 'No clashes can be removed by reordering.'}
+                    : removed < 0
+                      ? `Adds ${-removed} clash${removed !== -1 ? 'es' : ''}.`
+                      : 'Same number of clashes.'}
                   {daySpanPct(result) !== 0 &&
-                    ` Competitor waiting time ${daySpanPct(result) < 0 ? 'down' : 'up'} ${Math.abs(daySpanPct(result))}%.`}
+                    ` Competitor days ${Math.abs(daySpanPct(result))}% ${daySpanPct(result) < 0 ? 'shorter' : 'longer'}.`}
                 </p>
                 {/* Per ring: the day's overall finish would hide a ring that
                     isn't the last to finish. */}
@@ -238,9 +269,11 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                       key={r.ringNumber}
                       className="text-xs text-foreground flex items-start gap-1.5"
                     >
-                      <TriangleAlert size={13} className="mt-0.5 shrink-0" />
+                      {/* A clock, not the warning triangle: the triangle
+                          means a clash everywhere else in the app. */}
+                      <Clock size={13} className="mt-0.5 shrink-0" aria-hidden="true" />
                       <span>
-                        Ring {r.ringNumber} finishes {r.finishBefore} → {r.finishAfter}
+                        {ringName(r.ringNumber)} would finish at {r.finishAfter} instead of {r.finishBefore}
                         {finishReasonText(r.finishReasons)}
                       </span>
                     </p>
@@ -291,12 +324,27 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                     What {applied ? 'changed' : 'changes'} ({changedRings.length} ring
                     {changedRings.length !== 1 ? 's' : ''})
                   </h3>
-                  {changedRings.map((ring) => (
-                    <RingDiff key={ring.ringNumber} ring={ring} classByNumber={classByNumber} />
-                  ))}
+                  {/* Without beta access the server sends no new orders
+                      (optimise.go strips them), so the rings are named in one
+                      line instead of drawing a box per ring with nothing in it. */}
+                  {locked ? (
+                    <p className="text-sm text-muted-foreground">
+                      New order for {nameList(changedRings.map((r) => ringName(r.ringNumber)))}: shown to beta
+                      members.
+                    </p>
+                  ) : (
+                    changedRings.map((ring) => (
+                      <RingDiff
+                        key={ring.ringNumber}
+                        ring={ring}
+                        name={ringName(ring.ringNumber)}
+                        classByNumber={classByNumber}
+                      />
+                    ))
+                  )}
                   {unchangedRings.length > 0 && (
                     <p className="text-xs text-muted-foreground">
-                      Unchanged: {unchangedRings.map((r) => `Ring ${r.ringNumber}`).join(', ')}
+                      Unchanged: {unchangedRings.map((r) => ringName(r.ringNumber)).join(', ')}
                     </p>
                   )}
                 </div>
@@ -308,18 +356,15 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
                     Can&apos;t be fixed by reordering ({result.unavoidable.length})
                   </h3>
                   <p className="text-xs text-muted-foreground">
-                    No order of either ring separates these — the only fix is moving a class to a
-                    different ring.
+                    No order of either ring separates these. To fix one, move one of its classes to
+                    another ring.
                   </p>
                   {result.unavoidable.map((clash, i) => (
                     <div key={i} className="rounded-md border border-dashed p-2.5 text-xs">
-                      <span className="font-medium">
-                        Ring {clash.ringA} {clash.nameA}
-                      </span>
-                      <span className="text-muted-foreground"> clashes with </span>
-                      <span className="font-medium">
-                        Ring {clash.ringB} {clash.nameB}
-                      </span>
+                      <span className="font-medium">{clash.nameA}</span>
+                      <span className="text-muted-foreground"> in {ringName(clash.ringA)} clashes with </span>
+                      <span className="font-medium">{clash.nameB}</span>
+                      <span className="text-muted-foreground"> in {ringName(clash.ringB)}</span>
                     </div>
                   ))}
                 </div>
@@ -333,17 +378,38 @@ export default function AutoOrderPanel({ onClose, day, timing, onApply, onUndo }
 }
 
 /**
- * One ring's new running order, with where each moved class used to sit.
- * Free-tier results carry no `after`, so they get the ring named and nothing
- * more — the order itself is the Pro part.
+ * Names a few rings in a sentence, e.g. "Ring 1, Ring 2 and Ring 4", and
+ * shortens a long list to the first two plus a count, e.g. "Ring 1, Ring 2
+ * and 3 more", so the line stays short on a show with many rings.
+ *
+ * Input: the ring names in display order. Output: one string.
  */
-function RingDiff({ ring, classByNumber }: { ring: RingReorder; classByNumber: Map<number, Class> }) {
+function nameList(names: string[]): string {
+  if (names.length <= 1) return names.join('')
+  if (names.length <= 3) return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+  return `${names.slice(0, 2).join(', ')} and ${names.length - 2} more`
+}
+
+/**
+ * One ring's new running order, with where each moved class used to sit.
+ * Only drawn when the result carries the orders (beta members); a locked
+ * result names its rings in one line instead (see `nameList`).
+ *
+ * Inputs: `ring`, the server's proposal for one ring; `name`, the organiser's
+ * name for that ring, e.g. "Ring: 2"; `classByNumber`, every class on the day
+ * looked up by its number, for naming the classes in the list.
+ */
+function RingDiff({ ring, name, classByNumber }: { ring: RingReorder; name: string; classByNumber: Map<number, Class> }) {
   const { after, before } = ring
   return (
     <div className="rounded-md border p-2.5 flex flex-col gap-1.5">
       <p className="text-sm font-medium">
-        Ring {ring.ringNumber}
-        {!ring.exact && <span className="text-xs text-muted-foreground font-normal"> · approximate</span>}
+        {name}
+        {/* `exact` is false when the ring had too many classes for every
+            possible order to be tried, so this is the best one found. */}
+        {!ring.exact && (
+          <span className="text-xs text-muted-foreground font-normal"> · best order found; too many classes to try them all</span>
+        )}
       </p>
       {after && (
         <ol className="flex flex-col gap-0.5 text-xs">
@@ -401,10 +467,15 @@ function samePlan(a: ReorderResult, b: ReorderResult): boolean {
   })
 }
 
+/**
+ * The competitor-day change for one option row, e.g. "days 4% longer",
+ * "days 31% shorter" or "days unchanged" (see the Competitor day-span entry in
+ * GLOSSARY.md).
+ */
 function waitingLabel(r: ReorderResult): string {
   const pct = daySpanPct(r)
-  if (pct === 0) return 'waiting time unchanged'
-  return `waiting ${pct > 0 ? '+' : '−'}${Math.abs(pct)}%`
+  if (pct === 0) return 'days unchanged'
+  return `days ${Math.abs(pct)}% ${pct > 0 ? 'longer' : 'shorter'}`
 }
 
 /**
