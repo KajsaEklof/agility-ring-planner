@@ -76,3 +76,9 @@ See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the full workflow: environment
 setup, where Supabase config lives (Fly secrets, `.env`, `frontend/.env.production`),
 and how dev vs prod databases are kept separate.
 
+
+## Licence
+
+Copyright (c) 2026 Kajsa Eklof. All rights reserved.
+
+This repository is public so it can be read as an example of my work. It is **not** open source: you may view it, but you may not copy, modify, run, deploy or redistribute any part of it without my written permission. See [LICENSE](LICENSE) for the full terms.
