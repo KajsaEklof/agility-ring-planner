@@ -222,13 +222,48 @@ func handleUpdatePlan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	resp, err := supabaseREST(http.MethodPatch, "show_plans?id=eq."+id, token, bytes.NewReader(patchBytes), nil)
+	// "Prefer: return=representation" asks Supabase's REST layer (PostgREST) to
+	// answer with the rows it changed, and "select=id" keeps that answer to their
+	// ids, e.g. [{"id":"3f2c9a1e-…"}]. Without it a PATCH that matches no row
+	// still succeeds with an empty answer, so a save to a plan that was deleted
+	// (in Saved Plans, or in another tab) would report "saved" while saving
+	// nothing.
+	resp, err := supabaseREST(http.MethodPatch, "show_plans?id=eq."+id+"&select=id", token,
+		bytes.NewReader(patchBytes), map[string]string{"Prefer": "return=representation"})
 	if err != nil {
 		writeJSON(w, errorResponse(err.Error()))
 		return
 	}
-	resp.Body.Close()
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(resp.Body)
+		log.Printf("handleUpdatePlan: supabase error status=%d body=%s", resp.StatusCode, string(errBody))
+		writeJSON(w, errorResponse("supabase error: "+string(errBody)))
+		return
+	}
+	var updated []struct {
+		ID string `json:"id"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&updated); err != nil || len(updated) == 0 {
+		// No row matched: the plan no longer exists, or row-level security hides
+		// it from this user. The code lets the app save the plan as a new one
+		// instead (persistPlan in PlanPage.tsx).
+		writeJSONStatus(w, http.StatusNotFound, planNotFound())
+		return
+	}
 	writeJSON(w, map[string]any{"success": true})
+}
+
+// planNotFound is the answer to a save aimed at a plan id that matches no row
+// the user can see, e.g. one they deleted under Saved Plans while it was still
+// open on the board. The `code` field, "plan_not_found", is what the app checks;
+// the `error` text is only a fallback for display.
+func planNotFound() map[string]any {
+	return map[string]any{
+		"success": false,
+		"code":    "plan_not_found",
+		"error":   "This plan is no longer in your account.",
+	}
 }
 
 // handleExportPlan loads a saved plan by ID (RLS-scoped, so owners and share

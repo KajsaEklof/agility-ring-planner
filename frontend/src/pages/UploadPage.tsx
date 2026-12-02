@@ -8,6 +8,9 @@ import { Field, FieldGroup, FieldLabel, FieldSet, FieldLegend } from '@/componen
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip'
 import { Info } from 'lucide-react'
 import { useAuth } from '@/lib/AuthContext'
+import { useCurrentPlan } from '@/lib/PlanContext'
+import ConfirmDialog from '../components/ConfirmDialog'
+import { displayShowName } from '../lib/showName'
 import type { ShowPlan } from '../types'
 
 interface Props {
@@ -68,6 +71,11 @@ export default function UploadPage({ onPlanLoaded }: Props) {
   // trying the app without an account; they get the note under "Generate
   // plan" saying that saving and exporting will ask for a free account.
   const { user } = useAuth()
+  // The plan already on the board, if any. Importing replaces it, so when it
+  // has unsaved changes Generate plan asks first (`confirmReplace` below).
+  const { plan: boardPlan, hasUnsavedChanges } = useCurrentPlan()
+  // True while the "Replace the plan you're working on?" dialog is showing.
+  const [confirmReplace, setConfirmReplace] = useState(false)
 
   const [file, setFile] = useState<File | null>(null)
   const [loading, setLoading] = useState(false)
@@ -370,7 +378,11 @@ export default function UploadPage({ onPlanLoaded }: Props) {
               <Button
                 className="w-full"
                 disabled={!file || loading}
-                onClick={() => file && upload(file)}
+                onClick={() => {
+                  if (!file) return
+                  if (hasUnsavedChanges) setConfirmReplace(true)
+                  else upload(file)
+                }}
               >
                 {loading ? 'Importing…' : 'Generate plan'}
               </Button>
@@ -390,6 +402,20 @@ export default function UploadPage({ onPlanLoaded }: Props) {
           </CardContent>
         </Card>
       </div>
+
+      <ConfirmDialog
+        open={confirmReplace}
+        title="Replace the plan you're working on?"
+        confirmLabel="Discard changes and import"
+        onCancel={() => setConfirmReplace(false)}
+        onConfirm={() => {
+          setConfirmReplace(false)
+          if (file) upload(file)
+        }}
+      >
+        Your changes to “{boardPlan ? displayShowName(boardPlan.showName) : 'your plan'}” aren't saved.
+        Importing this file replaces it on the board.
+      </ConfirmDialog>
     </div>
   )
 }
