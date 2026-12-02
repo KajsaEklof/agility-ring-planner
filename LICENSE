@@ -1,21 +1,46 @@
-MIT License
+Copyright (c) 2026 Kajsa Eklof. All rights reserved.
 
-Copyright (c) 2026 Kajsa 
+This repository and everything in it (source code, documentation, designs,
+images, video and other assets, together "the Software") is proprietary and
+is not open source. It is published publicly for one purpose only, so that
+people can view it as an example of the author's work.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+PERMITTED
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+You may view and read the Software on GitHub, and download or clone it
+privately.
+
+NOT PERMITTED
+
+Without the author's prior written permission, you may not:
+
+  1. copy, reproduce or reuse the Software, in whole or in part, in any other
+     project, product or service;
+  2. modify the Software or create derivative works based on it;
+  3. run, deploy, host or offer the Software, or any part of it, for use by
+     yourself or anyone else;
+  4. distribute, publish, sublicense, sell or otherwise make the Software
+     available to anyone else;
+  5. use the Software, or any part of it, to train, fine-tune or evaluate
+     machine-learning or artificial-intelligence models.
+
+Viewing the Software, or forking it through GitHub's own fork feature as
+allowed by the GitHub Terms of Service, grants no licence to use it in any
+of the ways listed above.
+
+THIRD-PARTY MATERIAL
+
+Third-party libraries, fonts and other components included in or used by
+the Software remain under their own licences, which are kept alongside them
+(for example landing/fonts/OFL.txt). This notice does not change their terms.
+
+NO WARRANTY
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+IMPLIED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE.
+
+PERMISSIONS
+
+To ask for permission to use the Software in any other way, contact the
+author through their GitHub profile: https://github.com/KajsaEklof
