@@ -440,7 +440,7 @@ const CLASH_LIST_PREVIEW = 5
  * Props for `ClashPairList` and `ClashPairs`.
  *
  * - `clashes`: the clashes to list, each a pair of classes in two rings.
- * - `classText`: names a class by its number, e.g. 14 → "#14 Lge Jumping G3–4".
+ * - `classText`: names a class by its number, e.g. 14 → "#14 Lge G3–4 Jumping".
  * - `ringName`: names a ring by its number, e.g. 1 → "Ring: 1".
  * - `dashed` (optional): draws each row with a dashed edge, used for clashes
  *   that can't be fixed by reordering.
@@ -454,7 +454,7 @@ interface ClashPairsProps {
 
 /**
  * Clashes as rows of two classes, each with its ring, e.g.
- * "#12 Lge Agility G3 in Ring: 1 / with #14 Lge Jumping G3–4 in Ring: 4".
+ * "#12 Lge G3 Agility in Ring: 1 / with #14 Lge G3–4 Jumping in Ring: 4".
  * In ink, not red: these describe a plan, and red on screen means a clash on
  * the board (DESIGN.md, the Red Pen Rule).
  */
@@ -553,7 +553,7 @@ function RingDiff({ ring, name, classByNumber }: { ring: RingReorder; name: stri
                 <span className="tabular-nums w-4 shrink-0 text-right">{i + 1}.</span>
                 <span className="min-w-0 flex-1 truncate">
                   {/* Named as the board and the clash lists name it, e.g.
-                      "#43 Lge Agility C1–2". */}
+                      "#43 Lge C1–2 Agility". */}
                   {cls ? classLabel(cls) : `#${n}`}
                 </span>
                 {moved && was >= 0 && (

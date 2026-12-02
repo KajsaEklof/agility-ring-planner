@@ -435,7 +435,7 @@ export default function DayPlanView({ day, timing, onDayChange, history, onGoToH
 
   /**
    * Move this day's history to `position` (see dayAtPosition in history.ts)
-   * and say what happened in a toast, e.g. "Undone: #12 Lge Agility G3–5"
+   * and say what happened in a toast, e.g. "Undone: #12 Lge G3–5 Agility"
    * with "Ring 1, position 3 to Ring 2, position 1" beneath, or "Undone 3
    * edits" for a jump. The toast has a fixed id, so a run of undos replaces
    * one toast rather than stacking several. Ignored mid-drag, when the board

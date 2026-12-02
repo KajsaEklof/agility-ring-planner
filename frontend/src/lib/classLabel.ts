@@ -38,17 +38,21 @@ export function gradeLabel(cls: Class): string | null {
 }
 
 /**
- * A class in the words organisers use for it: number, height, type and grades,
- * e.g. "#12 Lge Agility G3–5". Used wherever a class is named in a sentence
- * rather than drawn as a card (the clash list, tooltips, screen-reader text).
+ * A class in words: number, height, grades and type, e.g. "#12 Lge G3–5
+ * Agility". Used wherever a class is named in a sentence rather than drawn as
+ * a card (the clash list, clash notes, the Move menu, History, toasts and
+ * screen-reader text). The order matches the class card's top row, so the two
+ * read alike, and keeps height and grade together, because they are read as
+ * one label: together they say which dogs run.
  *
- * Input: class number 12, height "Large", type "Agility", grades [3, 4, 5].
- * Output: "#12 Lge Agility G3–5".
+ * Input: class number 12, height "Large", grades [3, 4, 5], type "Agility".
+ * Output: "#12 Lge G3–5 Agility". A class with no grades (Anysize) leaves the
+ * grade out: "#55 Any Jumping".
  */
 export function classLabel(cls: Class): string {
   const height = HEIGHT_ABBREV[cls.height] ?? cls.height
   const grade = gradeLabel(cls)
   // `numberLabel` is set when the class number carries a letter, e.g. "57a".
-  const base = `#${cls.numberLabel ?? cls.number} ${height} ${cls.type}`
-  return grade ? `${base} ${grade}` : base
+  // `filter(Boolean)` drops the grade when there is none (null).
+  return [`#${cls.numberLabel ?? cls.number}`, height, grade, cls.type].filter(Boolean).join(' ')
 }

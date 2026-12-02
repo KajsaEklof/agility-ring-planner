@@ -50,8 +50,8 @@ interface Props {
   slot: ClassSlot
   isClash: boolean
   /**
-   * What this class clashes with, as one sentence, e.g. "Clashes with #14 Lge
-   * Jumping G3–4 in Ring 2 (both running 10:30–10:50)". Shown in the hover
+   * What this class clashes with, as one sentence, e.g. "Clashes with #14 Lge G3–4
+   * Jumping in Ring 2 (both running 10:30–10:50)". Shown in the hover
    * tooltip and read out by screen readers. Null or omitted when there is no
    * clash.
    */
@@ -296,26 +296,37 @@ export function ClassCardDisplay({
         borderColour,
       ].join(' ')}
     >
-      {/* The row opens with the height tag ("LGE" on its height colour) and
-          the grade right beside it ("G1–3"), then the number and type. Height
-          and grade are read together as one label: together they say which
-          dogs run, so Lge G1–3 and Lge G4–5 are different competitors, and a
-          clash needs the same height and an overlapping grade. The tag
-          replaces the plain-text height, so the height is said once, in
-          colour and word together; the grade is bold ink, as important as the
-          height. The pair is `shrink-0` (never squeezed), so in a narrow ring
-          column the number and type are cut short instead, e.g. "LGE G1–3
-          #12 Agi…": a cut class type is still guessable, a missing grade is
-          not. */}
-      <div className="flex items-center gap-1.5">
+      {/* The row reads number, height, grade, type, e.g. "#12 LGE G1–3
+          Agility": the same order as the class's name everywhere else
+          (classLabel), so a card and a clash note read alike. Height and grade
+          are read together as one label: together they say which dogs run, so
+          Lge G1–3 and Lge G4–5 are different competitors, and a clash needs
+          the same height and an overlapping grade. The tag replaces the
+          plain-text height, so the height is said once, in colour and word
+          together; the grade is bold ink, as important as the height.
+
+          In a narrow ring column something has to give. The tag and grade
+          never shrink (`shrink-0`), and neither does the Clash tag on the
+          right, which must always show in full. The type and the number may
+          both be cut (`truncate`, with `min-w-0` letting them get narrower
+          than their text), but the type gives way first: `shrink-[999]` makes
+          it shrink 999 times faster than the number, so the number is only
+          cut once the type is gone, e.g. "#12 LGE G1–3 Agi…", then "#12 LGE
+          G1–3", and only on the narrowest clash cards "#… LGE G1–3 Clash".
+          The full name is always in the hover note and the Move menu. The
+          4px gaps (`gap-1`) leave the number as much room as they can. */}
+      <div className="flex items-center gap-1">
+        <span className={['font-medium text-foreground truncate min-w-0', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
+          #{cls.numberLabel ?? cls.number}
+        </span>
         <span className="flex items-center gap-1 shrink-0">
           <HeightTag height={cls.height} />
           {grade && (
             <span className="font-bold tabular-nums whitespace-nowrap text-foreground">{grade}</span>
           )}
         </span>
-        <span className={['font-medium text-foreground truncate min-w-0', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
-          #{cls.numberLabel ?? cls.number} {cls.type}
+        <span className={['font-medium text-foreground truncate min-w-0 shrink-[999]', density === 'tiny' ? 'leading-tight' : ''].join(' ')}>
+          {cls.type}
         </span>
         <span className="ml-auto flex items-center gap-1 shrink-0">
           {/* On the tallest cards the Clash tag moves to the row below, so a
@@ -335,7 +346,7 @@ export function ClassCardDisplay({
           {onTogglePin && <PinToggle isPinned={isPinned} onToggle={onTogglePin} />}
           {/* A tiny card (a 6–13 minute class) has this one row only, and a
               chip that is always there would cut the class name down to
-              "#8 Sml …", losing the class type. So here the chip appears when
+              "#8 SML C1–2 …", losing the class type. So here the chip appears when
               the pointer is over the card (`group-hover/card`) or the Move
               button has keyboard focus (`group-focus-within/card`). The whole
               card still opens the menu on a click, the same as every other

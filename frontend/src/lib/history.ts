@@ -31,7 +31,7 @@ export const HISTORY_LIMIT = 50
  * undo or redo. Two parts so the list can show the subject in bold and the
  * change underneath.
  *
- * - `title`: what changed, e.g. "#12 Lge Agility G3–5" or "Ring 3 deleted".
+ * - `title`: what changed, e.g. "#12 Lge G3–5 Agility" or "Ring 3 deleted".
  * - `detail` (optional, the `?` means it may be left out): how it changed,
  *   e.g. "Ring 1, position 3 to Ring 2, position 1".
  */
@@ -151,9 +151,9 @@ function locationText(loc: ClassLocation): string {
  * it is on `after`.
  *
  * Output examples:
- * - { title: "#12 Lge Agility G3–5", detail: "Ring 1, position 3 to Ring 2, position 1" }
+ * - { title: "#12 Lge G3–5 Agility", detail: "Ring 1, position 3 to Ring 2, position 1" }
  * - within one ring: detail "Ring 1, position 3 to position 1"
- * - { title: "#7 Sml Jumping G1–2", detail: "Ring 4, position 2 to Unassigned" }
+ * - { title: "#7 Sml G1–2 Jumping", detail: "Ring 4, position 2 to Unassigned" }
  */
 export function describeClassMove(before: DayPlan, after: DayPlan, classNumber: number): EditDescription {
   const from = locateClass(before, classNumber)
