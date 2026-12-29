@@ -1,7 +1,7 @@
 import type { Class } from '../types'
 
 /**
- * Short forms of the four height names, as agility organisers write them on their
+ * Short forms of the five height names, as agility organisers write them on their
  * own sheets ("Sml Jumping C1-2"). Combined heights such as "Int/Lge" arrive
  * already abbreviated from the source file, so they are not in this table and
  * pass through untouched.
@@ -17,6 +17,7 @@ export const HEIGHT_ABBREV: Record<string, string> = {
   Medium: 'Med',
   Small: 'Sml',
   Intermediate: 'Int',
+  Micro: 'Mic',
 }
 
 /**

@@ -197,15 +197,16 @@ func ringBlocks(ring *Ring) []*CourseBlock {
 }
 
 // snakeHeightOrder is descending physical jump height: Large 600, Intermediate
-// 500, Medium 400, Small 300. Published ring plans from three different
-// organisers all run their height blocks in exactly this order (or exactly
-// reversed), because the point of snaking is that the jumps are already near the
-// right height when the next block starts.
+// 500, Medium 400, Small 300, Micro 200 (all in mm). Published ring plans from
+// three different organisers run Large to Small in exactly this order (or
+// exactly reversed), because the point of snaking is that the jumps are already
+// near the right height when the next block starts. Micro is the smallest
+// height, so it continues the same descent after Small.
 //
 // This deliberately differs from standardHeightOrder (Lge, Med, Sml, Int), which
-// is catalogue order and puts Intermediate last. Changing that constant would
-// alter the v1 Schedule() output, so the reorder solver keeps its own.
-var snakeHeightOrder = []Height{HeightLarge, HeightIntermediate, HeightMedium, HeightSmall}
+// is catalogue order, puts Intermediate last and has no Micro. Changing that
+// list would alter the v1 Schedule() output, so the reorder solver keeps its own.
+var snakeHeightOrder = []Height{HeightLarge, HeightIntermediate, HeightMedium, HeightSmall, HeightMicro}
 
 // heightPos gives a block-internal sort position for a height. Unknown heights
 // (Anysize, and the numeric IFCS heights that appear in special classes) sort

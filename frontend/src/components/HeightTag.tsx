@@ -4,10 +4,11 @@ import { heightColour } from '../lib/heightColour'
 
 /**
  * The heights in the key, in the order organisers list them (largest dogs
- * first; Intermediate sits between Large and Medium). Anysize is left out: it
- * is rare, never clashes, and its tag spells out "Any" anyway.
+ * first; Intermediate sits between Large and Medium, and Micro, the smallest,
+ * comes last). Anysize is left out: it is rare, never clashes, and its tag
+ * spells out "Any" anyway.
  */
-const KEY_HEIGHTS = ['Large', 'Intermediate', 'Medium', 'Small'] as const
+const KEY_HEIGHTS = ['Large', 'Intermediate', 'Medium', 'Small', 'Micro'] as const
 
 /**
  * The tag's background. One height is one flat colour. A combined height
@@ -59,7 +60,7 @@ export default function HeightTag({ height, className = '' }: { height: string; 
 
 /**
  * The board's key: each height's tag beside its full name, e.g.
- * "[LGE] Large  [INT] Intermediate  [MED] Medium  [SML] Small".
+ * "[LGE] Large  [INT] Intermediate  [MED] Medium  [SML] Small  [MIC] Micro".
  *
  * It lists the same tags the cards show, so a newcomer can learn the colours
  * once and then read the board by colour. It is built from the same tokens as
@@ -67,7 +68,7 @@ export default function HeightTag({ height, className = '' }: { height: string; 
  * them without any change here.
  *
  * Rendered as a list (`<ul>`) with an accessible name, so a screen reader
- * announces "Height key, list, 4 items".
+ * announces "Height key, list, 5 items".
  */
 export function HeightKey({ className = '' }: { className?: string }) {
   return (

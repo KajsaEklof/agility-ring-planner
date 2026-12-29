@@ -151,3 +151,40 @@ func TestParseABCWithGrades(t *testing.T) {
 		}
 	}
 }
+
+// TestParseMicro checks that Micro is read as its own height in both spellings,
+// that Medium (which starts with the same letter) still reads as Medium, and
+// that each class is exported in the spreadsheet's short form.
+//
+// It is a "table test": each row of cases is one input with the results
+// expected from it, and the loop runs the same checks on every row.
+func TestParseMicro(t *testing.T) {
+	cases := []struct {
+		text   string // the class cell as it appears in the spreadsheet
+		height Height // the height it should be read as
+		name   string // the name built for the board
+		export string // the class cell written back on export
+	}{
+		{"1234567890: 7 Mic Agility G1-3", HeightMicro, "Micro Agility G1-3", "1234567890: 7 Mic Agility G1-3"},
+		{"1234567890: 7 Micro Jumping C4-7", HeightMicro, "Micro Jumping C4-7", "1234567890: 7 Mic Jumping C4-7"},
+		{"1234567890: 7 Med Agility G1-3", HeightMedium, "Medium Agility G1-3", "1234567890: 7 Med Agility G1-3"},
+		// A combined height is kept exactly as written.
+		{"1234567890: 7 Sml/Mic Agility G1-3", Height("Sml/Mic"), "Sml/Mic Agility G1-3", "1234567890: 7 Sml/Mic Agility G1-3"},
+	}
+	for _, tc := range cases {
+		c := parseClassText(tc.text)
+		if c == nil {
+			t.Errorf("%q did not parse", tc.text)
+			continue
+		}
+		if c.Height != tc.height {
+			t.Errorf("%q: height %q, want %q", tc.text, c.Height, tc.height)
+		}
+		if c.Name != tc.name {
+			t.Errorf("%q: name %q, want %q", tc.text, c.Name, tc.name)
+		}
+		if got := formatClassCell(c); got != tc.export {
+			t.Errorf("%q: exported as %q, want %q", tc.text, got, tc.export)
+		}
+	}
+}

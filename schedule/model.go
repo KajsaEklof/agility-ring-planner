@@ -46,14 +46,26 @@ const (
 	TypePairsSteeplechase ClassType = "Pairs Steeplechase"
 )
 
+// Height is the jump-height category a class is run at, e.g. "Large". It is a
+// "defined type": text underneath (a string), but with its own name, so the
+// compiler stops a ClassType such as "Agility" being passed where a Height
+// belongs.
+//
+// A combined-height class keeps the text from the spreadsheet instead of one of
+// the constants below, e.g. Height("Int/Lge") for Intermediate and Large dogs
+// running as one class.
 type Height string
 
+// The heights the app knows by name. The value on the right is the full name
+// sent to the browser as JSON, e.g. {"height": "Micro"}. The spreadsheet uses
+// short forms ("Mic"): parseHeight reads them and heightAbbreviation writes them.
 const (
-	HeightLarge        Height = "Large"
-	HeightMedium       Height = "Medium"
-	HeightSmall        Height = "Small"
-	HeightIntermediate Height = "Intermediate"
-	HeightAnysize      Height = "Anysize"
+	HeightLarge        Height = "Large"        // 600mm jumps
+	HeightIntermediate Height = "Intermediate" // 500mm jumps
+	HeightMedium       Height = "Medium"       // 400mm jumps
+	HeightSmall        Height = "Small"        // 300mm jumps
+	HeightMicro        Height = "Micro"        // 200mm jumps, the smallest height
+	HeightAnysize      Height = "Anysize"      // open to every height
 )
 
 // ---- Class ----

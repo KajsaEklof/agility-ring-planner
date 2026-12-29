@@ -7,7 +7,7 @@ export interface Class {
   grades: number[]
   /** Grade letter as written in the class name ("G" or "C"); differs from format for an ABC class with grades. */
   gradePrefix?: string
-  height: string  // 'Large' | 'Medium' | 'Small' | 'Intermediate' | 'Anysize' | combined e.g. 'Int/Lge'
+  height: string  // 'Large' | 'Medium' | 'Small' | 'Intermediate' | 'Micro' | 'Anysize' | combined e.g. 'Int/Lge'
   entries: number
   agilityPlazaId?: string
   heightsAnnotation?: string

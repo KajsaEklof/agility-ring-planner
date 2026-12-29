@@ -220,7 +220,7 @@ func formatClassCell(cls *Class) string {
 	heightStr := string(cls.Height)
 	if _, ok := map[Height]bool{
 		HeightLarge: true, HeightMedium: true, HeightSmall: true,
-		HeightIntermediate: true, HeightAnysize: true,
+		HeightIntermediate: true, HeightMicro: true, HeightAnysize: true,
 	}[cls.Height]; ok {
 		heightStr = heightAbbreviation(cls.Height)
 	}
@@ -239,6 +239,13 @@ func formatClassCell(cls *Class) string {
 	return body
 }
 
+// heightAbbreviation returns the short form of a height as it is written in an
+// Agility Plaza class cell, e.g. HeightMicro gives "Mic". It is the reverse of
+// parseHeight. A height with no short form comes back unchanged, e.g.
+// HeightAnysize gives "Anysize".
+//
+// HEIGHT_ABBREV in frontend/src/lib/classLabel.ts holds the same short forms
+// for the board.
 func heightAbbreviation(h Height) string {
 	switch h {
 	case HeightLarge:
@@ -249,6 +256,8 @@ func heightAbbreviation(h Height) string {
 		return "Sml"
 	case HeightIntermediate:
 		return "Int"
+	case HeightMicro:
+		return "Mic"
 	default:
 		return string(h)
 	}

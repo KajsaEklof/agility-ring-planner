@@ -71,7 +71,7 @@ In practice a ring runs a single **discipline** all day — see *Scheduling Prin
 ## Class
 
 A single competitive event defined by:
-- **Height** (e.g. Large, Medium, Small, Intermediate, Anysize)
+- **Height** (e.g. Large, Intermediate, Medium, Small, Micro, Anysize)
 - **Grade range** (e.g. G1–3, C3–5)
 - **Type** (Agility, Jumping, Steeplechase)
 - **Entries** — number of dogs competing
@@ -98,7 +98,19 @@ A skill level assigned to a dog (1–7 in UK KC agility). A class specifies an *
 
 ## Height
 
-A jump-height category assigned permanently to a dog (e.g. Large, Medium, Small, Intermediate). A dog competes **only** in classes at their own height. Two classes at different heights can **never** be entered by the same dog.
+A jump-height category assigned permanently to a dog. A dog competes **only** in classes at their own height. Two classes at different heights can **never** be entered by the same dog.
+
+From largest to smallest:
+
+| Height | In the XLSX | Jump height |
+|---|---|---|
+| Large | Lge | 600mm |
+| Intermediate | Int | 500mm |
+| Medium | Med | 400mm |
+| Small | Sml | 300mm |
+| Micro | Mic | 200mm |
+
+The import also accepts the full names (e.g. "Micro"); the export always writes the short form.
 
 ---
 
@@ -121,7 +133,7 @@ Two classes that clash can still be placed in the **same ring**. Because classes
 
 ## Course
 
-The physical obstacle layout in a ring for a given class. A course is shared across all height variants of the same grade range and type — e.g. "Grade 1–3 Agility" is one course, run at Large height, then Medium, then Small, etc. Only jump heights change between runs; the course itself is unchanged. Heights within the same course may run in **any order** and do **not** all have to be in the same ring.
+The physical obstacle layout in a ring for a given class. A course is shared across all height variants of the same grade range and type — e.g. "Grade 1–3 Agility" is one course, run at Large height, then Intermediate, Medium, Small and Micro. Only jump heights change between runs; the course itself is unchanged. Heights within the same course may run in **any order** and do **not** all have to be in the same ring.
 
 A new course must be built when the **grade range** or **class type** changes. A type change (e.g. Agility → Jumping) at the same grade range counts as a course change even though the grade range is unchanged.
 
@@ -217,7 +229,7 @@ Within a discipline, concurrent rings are ordered so that at any moment they are
 
 ### Course grouping and height snaking
 
-Within a ring, all height variants of one course (same grade range + type + format) run **consecutively**, so only course walks (not rebuilds) occur between them. Consecutive bands snake the height order (Sml→Lge, then Lge→Sml) so the shared boundary height sits adjacent across the change.
+Within a ring, all height variants of one course (same grade range + type + format) run **consecutively**, so only course walks (not rebuilds) occur between them. Consecutive bands snake the height order (Mic→Lge, then Lge→Mic) so the shared boundary height sits adjacent across the change.
 
 ### Graded vs Combined as separate sections
 

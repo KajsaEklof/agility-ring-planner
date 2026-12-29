@@ -393,6 +393,18 @@ func parseClassType(s string) ClassType {
 	return TypeJumping
 }
 
+// parseHeight turns the height word from a class cell into a Height constant,
+// ignoring upper and lower case. It matches on the start of the word, so short
+// and full spellings both work: "Lge" and "Large" both give HeightLarge, "Mic"
+// and "Micro" both give HeightMicro. Empty or unrecognised text gives
+// HeightAnysize.
+//
+// Combined heights such as "Sml/Mic" never reach this function: parseClassText
+// keeps those as written.
+//
+// A Go switch runs only the first case that matches, from top to bottom. The
+// "mic" case must therefore stay above the "m" case, or "Mic" would match "m"
+// and be read as Medium.
 func parseHeight(s string) Height {
 	s = strings.ToLower(strings.TrimSpace(s))
 	switch {
@@ -400,6 +412,8 @@ func parseHeight(s string) Height {
 		return HeightAnysize
 	case strings.HasPrefix(s, "l"):
 		return HeightLarge
+	case strings.HasPrefix(s, "mic"):
+		return HeightMicro
 	case strings.HasPrefix(s, "m"):
 		return HeightMedium
 	case strings.HasPrefix(s, "s"):
