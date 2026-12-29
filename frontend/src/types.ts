@@ -28,6 +28,11 @@ export interface ClassSlot {
   // /change gap. Set only when the pin asks for something unrunnable — the pin
   // is still honoured, so the plan shows the conflict rather than hiding it.
   pinOverrunMins?: number
+
+  // Authored: this class walks the course together with the class just before
+  // it, so there is no gap between them. See lib/walks.ts for the rule and how
+  // a walk of three classes is stored. Left out (undefined) when false.
+  walksWithPrevious?: boolean
 }
 
 export interface Ring {

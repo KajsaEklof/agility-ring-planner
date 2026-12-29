@@ -174,6 +174,39 @@ func TestWriteParityFixture(t *testing.T) {
 	pinLunch.Slots[5].PinnedStart = "14:00"
 	cases = append(cases, parityCase{Name: "pin plus auto lunch", Timing: withLunch, Ring: pinLunch})
 
+	// Shared walks. Each case starts from fresh classes, because share() marks
+	// the slots of the ring it is given.
+	walkers := func() *Ring {
+		return ring("08:30",
+			cls(30, "Lge Agility G1-3", TypeAgility, []int{1, 2, 3}, HeightLarge, 151),
+			cls(31, "Sml Agility G1-3", TypeAgility, []int{1, 2, 3}, HeightSmall, 9),
+			cls(32, "Med Agility G1-3", TypeAgility, []int{1, 2, 3}, HeightMedium, 13),
+			cls(33, "Int Agility G1-3", TypeAgility, []int{1, 2, 3}, HeightIntermediate, 17),
+			cls(34, "Lge Jumping G4-5", TypeJumping, []int{4, 5}, HeightLarge, 11),
+			cls(35, "Med Jumping G4-5", TypeJumping, []int{4, 5}, HeightMedium, 7),
+		)
+	}
+	cases = append(cases,
+		parityCase{Name: "shared walks of three and two", Timing: noLunch, Ring: share(walkers(), 2, 3, 5)},
+		parityCase{Name: "shared walk flags that break the rule", Timing: noLunch, Ring: share(walkers(), 0, 1, 2, 3, 4, 5)},
+		parityCase{Name: "auto lunch goes round a shared walk", Timing: withLunch, Ring: share(walkers(), 2, 3)},
+	)
+
+	inside := share(walkers(), 2, 3)
+	insidePos := 2
+	inside.LunchBreakPosition = &insidePos
+	cases = append(cases, parityCase{Name: "manual lunch inside a shared walk", Timing: withLunch, Ring: inside})
+
+	pinnedWalk := share(walkers(), 2, 3)
+	pinnedWalk.Slots[2].PinnedStart = "13:30"
+	cases = append(cases, parityCase{Name: "pin inside a shared walk", Timing: noLunch, Ring: pinnedWalk})
+
+	// The only boundary between 11:00 and 13:00 is inside the walk.
+	onlyInside := share(walkers(), 2)
+	onlyInside.Slots[0].Class.Entries = 60
+	onlyInside.Slots[1].PinnedStart = "12:40"
+	cases = append(cases, parityCase{Name: "lunch window only inside a shared walk", Timing: withLunch, Ring: onlyInside})
+
 	for i := range cases {
 		cases[i].Expected = RecalculateRing(cases[i].Ring, cases[i].Timing)
 	}

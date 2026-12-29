@@ -14,13 +14,43 @@ const FAQS: { id: string; question: string; answer: React.ReactNode }[] = [
     answer: (
       <>
         <p>
-          Every class needs time for handlers to walk the course before the first dog runs.
-          If the next class uses a different course, there is extra time on top to rebuild it.
+          Handlers need time to walk the course before the first dog runs. If the next class uses a
+          different course, there is extra time on top to rebuild it.
         </p>
         <p>
           Two classes that share a course — same type and the same grade range — only need the
-          walk, so the rebuild time is left out. You can change both figures under{' '}
-          <strong>Show settings</strong>.
+          walk, so the rebuild time is left out. Small classes on the same course can also share
+          one walk, which removes the gap between them. You can change the walk and rebuild times
+          under <strong>Show settings</strong>.
+        </p>
+      </>
+    ),
+  },
+  {
+    id: 'shared-walk',
+    question: 'Can several classes walk the course together?',
+    answer: (
+      <>
+        <p>
+          Yes. From 1 January 2027, Royal Kennel Club rules allow up to three classes to share one
+          course walk when they have fewer than 40 entries in total. They have to run one after
+          another in the same ring, on the same course, with no lunch break between them.
+        </p>
+        <p>
+          Where that's possible, the board shows <strong>Walk together</strong> in the gap between
+          two classes. Click it and the gap closes, a bracket joins the classes, and the rest of the
+          ring moves earlier. That can add or remove clashes in other rings, so check the count
+          afterwards. You can also use <strong>Walk with next class</strong> and{' '}
+          <strong>Stop sharing walk</strong> in a class's Move menu.
+        </p>
+        <p>
+          Moving a class, or dragging lunch between two of them, can end a shared walk. The planner
+          tells you when it does, and you can undo it. Auto-order keeps shared walks together.
+        </p>
+        <p>
+          The rules also say competitors must be told before the day of the show. The exported file
+          doesn't show shared walks yet, so you'll need to tell them yourself, and save your plan
+          here to keep them.
         </p>
       </>
     ),
@@ -68,9 +98,9 @@ const FAQS: { id: string; question: string; answer: React.ReactNode }[] = [
     answer: (
       <>
         <p>
-          Yes. Each ring gets its own break, placed at the class boundary closest to 1pm. Drag the
-          lunch block up or down to move it, or click the × to take it out of that ring — the other
-          rings keep theirs.
+          Yes. Each ring gets its own break, placed at the class boundary closest to 1pm but never
+          inside a shared course walk. Drag the lunch block up or down to move it, or click the × to
+          take it out of that ring — the other rings keep theirs.
         </p>
         <p>
           To bring a break back, open the ring's options menu and tick{' '}

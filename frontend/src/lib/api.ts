@@ -1,5 +1,6 @@
 import { supabase } from './supabase'
 import type { DayPlan, OptimiseResponse, Ring, TimingConfig } from '../types'
+import { reorderRing } from './walks'
 
 export async function authFetch(path: string, init?: RequestInit): Promise<Response> {
   const { data: { session } } = await supabase.auth.getSession()
@@ -105,19 +106,8 @@ export function applyRingOrder(rings: Ring[], ringNumber: number, order: number[
     // Refuse a partial application rather than silently dropping classes.
     if (reordered.length !== ring.slots.length) return ring
 
-    // The lunch break is stored as a slot INDEX, so it has to travel with the
-    // class it was attached to rather than stay on a stale position.
-    let lunchBreakPosition = ring.lunchBreakPosition
-    if (
-      lunchBreakPosition !== undefined &&
-      lunchBreakPosition >= 0 &&
-      lunchBreakPosition < ring.slots.length
-    ) {
-      const anchor = ring.slots[lunchBreakPosition].class.number
-      const moved = reordered.findIndex((s) => s.class.number === anchor)
-      lunchBreakPosition = moved >= 0 ? moved : undefined
-    }
-
-    return { ...ring, slots: reordered, lunchBreakPosition }
+    // Shared walks and a hand-placed lunch break belong to particular classes,
+    // so both have to travel with those classes (see reorderRing).
+    return reorderRing(ring, reordered)
   })
 }

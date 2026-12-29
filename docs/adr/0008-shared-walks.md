@@ -41,6 +41,8 @@ The app suggests shared walks and changes no times until the organiser accepts o
 
 Suggestions are built from the top of each ring, adding classes to a group while they fit. Any part of a valid group is also valid, so this always saves the most walks possible. The organiser can choose a different valid group by hand.
 
+A pair is not suggested when its lower class is pinned. The pin holds that class at its own time, so sharing would save nothing. The organiser can still share that walk by hand.
+
 Each suggestion shows the time it saves and its effect on clashes. "Share all" skips suggestions that would add a clash and leaves them in the list with the reason; the organiser can still accept those one at a time.
 
 Shared walks are free for every account. They are part of getting the times right, and timing runs in the browser, where a plan gate cannot be enforced.
@@ -48,7 +50,7 @@ Shared walks are free for every account. They are part of getting the times righ
 ### What happens when the plan changes
 
 - **Moving a class** keeps whatever part of the group still qualifies. A class dropped into the middle splits the group there and does not join it. The app says what changed.
-- **Lunch:** the automatic lunch break goes to the nearest class boundary outside a shared walk. Dragging lunch into a group splits the group there. The walk after lunch is not charged anyway, so sharing across it would save nothing.
+- **Lunch:** the automatic lunch break goes to the nearest class boundary outside a shared walk. If the only boundaries between 11:00 and 13:00 are inside one, it goes to the nearest boundary outside it, even though that is outside those hours, because a break at 13:10 is better than none. Dragging lunch into a group splits the group there. The walk after lunch is not charged anyway, so sharing across it would save nothing.
 - **Auto-order** keeps groups together. A course that contains a shared walk runs in the organiser's height order or its exact reverse, never in the standard height order, which could separate the group.
 - **Undo** treats each change as a board edit (ADR 0007). "Share all" is one edit.
 
