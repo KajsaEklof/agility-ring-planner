@@ -31,7 +31,7 @@ The value is in three things together, none of which leads:
 - Input is the Agility Plaza ring plan XLSX: an Overview tab plus one Day Plan tab per show day. Output is the same file, edited.
 - Each ring runs classes one after another. Timing depends on entries, per-show run, walk and course-change times, and an optional lunch break of 30 minutes or more per ring. The lunch break affects timing only and is never exported.
 - Domain vocabulary (Show Plan, Day Plan, Ring, Class, Height, Grade range, Unassigned Column, Combined, Graded, Anysize) is defined in `GLOSSARY.md`. UI copy uses these terms.
-- Rings may be numbered or named. Heights run Lge → Int → Med → Sml in descending jump height.
+- Rings may be numbered or named. Heights run Lge → Int → Med → Sml → Mic in descending jump height.
 
 ## Capabilities and Constraints
 

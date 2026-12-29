@@ -797,3 +797,34 @@ func TestReorderListsClearedAndAddedClashes(t *testing.T) {
 		t.Error("no day cleared any clash; the sample should have something to fix")
 	}
 }
+
+// TestBlockOrderPutsMicroAtTheSmallEnd checks the two directions auto-order can
+// run a course's heights in: largest to smallest, which ends on Micro, and the
+// exact reverse, which starts on Micro. Either way Micro sits next to Small, so
+// the jumps move by one step at a time.
+func TestBlockOrderPutsMicroAtTheSmallEnd(t *testing.T) {
+	// One course, with its heights deliberately out of order. The class numbers
+	// follow jump height: 1 is Large and 5 is Micro.
+	block := &CourseBlock{Classes: []*Class{
+		boardClass(5, HeightMicro, TypeAgility, 10),
+		boardClass(3, HeightMedium, TypeAgility, 10),
+		boardClass(1, HeightLarge, TypeAgility, 10),
+		boardClass(4, HeightSmall, TypeAgility, 10),
+		boardClass(2, HeightIntermediate, TypeAgility, 10),
+	}}
+
+	// numbers lists the class numbers in running order, e.g. [1 2 3 4 5].
+	numbers := func(reverse bool) []int {
+		var out []int
+		for _, c := range orderedBlockClasses(block, reverse) {
+			out = append(out, c.Number)
+		}
+		return out
+	}
+	if got, want := numbers(false), []int{1, 2, 3, 4, 5}; !sameOrder(got, want) {
+		t.Errorf("largest first: got %v, want %v", got, want)
+	}
+	if got, want := numbers(true), []int{5, 4, 3, 2, 1}; !sameOrder(got, want) {
+		t.Errorf("smallest first: got %v, want %v", got, want)
+	}
+}

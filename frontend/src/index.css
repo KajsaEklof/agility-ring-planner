@@ -70,6 +70,8 @@
   --height-int: #7a3fa8;  /* violet */
   --height-med: #127a7a;  /* teal */
   --height-sml: #a0561a;  /* copper */
+  --height-mic: #2b303a;  /* charcoal: a neutral, so it stays clear of the four
+                             hues above, for colour-blind readers too */
   --height-any: #5b6372;  /* slate, for Anysize and unknown heights */
   --on-height: #ffffff;   /* text on a height tag */
   /* The one shadow: hover on a lifting button (DESIGN.md, Action lift). A
@@ -90,7 +92,7 @@
     --pen: #ff8f87; --zone: #f2c400; --on-zone: #10151d; --focus: #8fb4ff;
     --ground-edge: #2c3d59; --ok: #7fd49a; --well: #0c1017;
     /* Height colours lightened for the dark sheet, with dark tag text. */
-    --height-lge: #8fb0ef; --height-int: #c39af0; --height-med: #6fd0cc; --height-sml: #eba76a;
+    --height-lge: #8fb0ef; --height-int: #c39af0; --height-med: #6fd0cc; --height-sml: #eba76a; --height-mic: #e3e7ee;
     --height-any: #a3acbb; --on-height: #10151d;
     /* A dark shadow vanishes on a dark sheet, so the lift is a faint light glow. */
     --lift-shadow: 0 8px 20px -8px rgb(238 241 246 / 0.35);
@@ -101,7 +103,7 @@
   --paper: #10151d; --panel: #151c27; --rule: #233148; --ink: #eef1f6; --ink-soft: #c3cad6;
   --pen: #ff8f87; --zone: #f2c400; --on-zone: #10151d; --focus: #8fb4ff;
   --ground-edge: #2c3d59; --ok: #7fd49a; --well: #0c1017;
-  --height-lge: #8fb0ef; --height-int: #c39af0; --height-med: #6fd0cc; --height-sml: #eba76a;
+  --height-lge: #8fb0ef; --height-int: #c39af0; --height-med: #6fd0cc; --height-sml: #eba76a; --height-mic: #e3e7ee;
   --height-any: #a3acbb; --on-height: #10151d;
   --lift-shadow: 0 8px 20px -8px rgb(238 241 246 / 0.35);
 }
@@ -277,7 +279,7 @@
      sets everything else. It is 16px tall, the same as a line of 12px card
      text, so it sits in a card's first row without making the row taller.
      Overpass, the signage lettering, in capitals: a tag is a label printed on
-     the plan, not reading text. `min-width` keeps the four common tags the
+     the plan, not reading text. `min-width` keeps the five common tags the
      same width, so the class names after them line up down a ring. */
   .height-tag {
     display: inline-grid;

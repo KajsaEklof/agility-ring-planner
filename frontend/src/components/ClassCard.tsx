@@ -291,7 +291,7 @@ export function ClassCardDisplay({
         focusClass,
         // The clash is the full 2px pen border, the pale pen tint, and the
         // "Clash" label further down. The height tag stays as it is, so a
-        // clashing card still says Lge/Int/Med/Sml.
+        // clashing card still says Lge/Int/Med/Sml/Mic.
         isClash ? 'bg-clash/10' : 'bg-card',
         borderColour,
       ].join(' ')}

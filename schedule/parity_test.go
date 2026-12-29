@@ -56,6 +56,9 @@ func clashCases(t *testing.T) []clashCase {
 		{"ABC without grades never clashes", classOf(1, FormatABC, HeightLarge), classOf(2, FormatGraded, HeightLarge, 1, 2), false},
 		{"ABC with overlapping grades never clashes", classOf(1, FormatABC, HeightLarge, 1, 2, 3), classOf(2, FormatCombined, HeightLarge, 1, 2), false},
 		{"ABC with ABC", classOf(1, FormatABC, HeightMedium, 1, 2), classOf(2, FormatABC, HeightMedium, 1, 2), false},
+		{"micro is a different height from small", classOf(1, FormatGraded, HeightMicro, 1, 2), classOf(2, FormatGraded, HeightSmall, 1, 2), false},
+		{"micro is a different height from medium", classOf(1, FormatGraded, HeightMicro, 1, 2), classOf(2, FormatGraded, HeightMedium, 1, 2), false},
+		{"micro with micro, overlapping grades", classOf(1, FormatGraded, HeightMicro, 1, 2), classOf(2, FormatCombined, HeightMicro, 2, 3), true},
 		{"combined height is its own height", classOf(1, FormatGraded, Height("Int/Lge"), 1, 2), classOf(2, FormatGraded, HeightLarge, 1, 2), false},
 	}
 	out := make([]clashCase, 0, len(cases))

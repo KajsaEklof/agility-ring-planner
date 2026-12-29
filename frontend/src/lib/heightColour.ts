@@ -18,6 +18,7 @@ const HEIGHT_TOKEN: Record<string, string> = {
   Intermediate: '--height-int', Int: '--height-int',
   Medium: '--height-med', Med: '--height-med',
   Small: '--height-sml', Sml: '--height-sml',
+  Micro: '--height-mic', Mic: '--height-mic',
   Anysize: '--height-any',
 }
 
