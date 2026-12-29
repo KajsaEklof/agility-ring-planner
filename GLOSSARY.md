@@ -44,7 +44,7 @@ A row in the XLSX of the form `Heights: 400,300,200`, appearing immediately befo
 
 ## Lunch Break
 
-A configurable break (minimum 30 minutes) inserted once per ring, at the class boundary whose end time is closest to 13:00. The judge receives the full configured break duration. Shifts the start times of all subsequent classes forward.
+A configurable break (minimum 30 minutes) inserted once per ring, at the class boundary whose end time is closest to 13:00, never inside a **Shared Walk**. The judge receives the full configured break duration. Shifts the start times of all subsequent classes forward.
 
 **Walk waiver:** handlers walk the next course during the lunch break, so the course walk time before the first class after lunch is not charged. If that class requires a course change (different grade range or type), the course-change time is still added after the break — only the walk portion is waived.
 
@@ -141,7 +141,24 @@ A new course must be built when the **grade range** or **class type** changes. A
 
 ## Course Walk
 
-A 5-minute period (default, configurable) before every class during which handlers walk the course without their dogs. Applies to **every** class — including height changes on the same course. The walk before the **first class** of the day occurs before the show start time, so the first class begins exactly at the configured start time (no gap is added in the schedule).
+A 5-minute period (default, configurable) before a class during which handlers walk the course without their dogs. Every class has its own walk — including height changes on the same course — unless it is part of a **Shared Walk**. The walk before the **first class** of the day occurs before the show start time, so the first class begins exactly at the configured start time (no gap is added in the schedule).
+
+---
+
+## Shared Walk
+
+One **Course Walk** taken together by the handlers of two or three classes, which then run back to back with no gap between them. The show organiser decides on each shared walk and must tell competitors before the day of the show (Royal Kennel Club regulation H(1)(B)1.c).
+
+Classes can share a walk only when they:
+- run one after another in the same ring, with no **Lunch Break** between them, AND
+- share a **Course** (same grade range and type), AND
+- have fewer than 40 entries in total
+
+Their heights do not have to be next to each other in size: Small followed by Large can share a walk.
+
+In an exported Show Plan, each class in a shared walk has a `*` straight after its name (e.g. `4 Sml Agility C1-2*`).
+
+_Avoid_: combined walk — **Combined** already means a C class.
 
 ---
 
@@ -149,7 +166,7 @@ A 5-minute period (default, configurable) before every class during which handle
 
 Occurs when consecutive classes in the same ring differ in **grade range** or **class type**. Requires 10 minutes to rebuild the course (default, configurable), **plus** the standard 5-minute course walk = **15 minutes total** between those two classes.
 
-A height change on the same course (same grade range, same type) incurs only the 5-minute course walk — no course change time.
+A height change on the same course (same grade range, same type) incurs only the 5-minute course walk — no course change time. Within a **Shared Walk** there is no gap at all.
 
 ---
 
@@ -174,6 +191,7 @@ A class with *n* entries takes `n × seconds_per_dog` to run.
 Where `seconds_per_dog` depends on class type (see **Run Time** above), and `preceding_gap` is:
 - **5 min** if the previous class in this ring was the same grade range **and** same type (height change only — walk only)
 - **15 min** if the previous class had a different grade range **or** different type (course change: 10 min rebuild + 5 min walk)
+- **0 min** if this class shares a walk with the previous class (see **Shared Walk**)
 - **0 min** for the first class of the day — the course walk happens *before* the configured show start time, so the first class begins exactly at the start time
 - **0 min walk** for the first class after a lunch break — walk is waived (handlers walk during the break). Course-change time is still added if a new course is required.
 
@@ -197,6 +215,7 @@ The editable representation of a Day Plan in the UI, and the round-trip XLSX exp
 - `Runs` count per ring is auto-recalculated from the sum of entries at export time
 - **Overview Tab** is preserved unchanged
 - **Lunch Break** is not written to the exported file
+- Each class in a **Shared Walk** is marked with `*` after its name
 - **Heights Annotation** rows are preserved in their original position relative to Anysize classes
 
 ---
