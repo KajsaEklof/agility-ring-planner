@@ -62,7 +62,9 @@ Every class in a shared walk is exported with `*` straight after its name, e.g. 
 
 Import removes the `*` before reading the class name. Left in place, it hides the grade range, so the class would never clash and its grades would be missing from the next export.
 
-Neighbouring starred classes on the same course are then divided into groups that follow the rule and leave no class without a partner. Four in a row can only be two pairs. Five or more can sometimes be divided in more than one way, and import picks the division that saves the most walks. If a group no longer qualifies, for example because late entries take it over the limit, the shared walk is dropped and the organiser is told.
+Neighbouring starred classes on the same course are then divided into groups that follow the rule and leave no class without a partner. Four in a row can only be two pairs. Five or more can sometimes be divided in more than one way, and import picks the division that saves the most walks. If two divisions save the same number, the larger group goes first, as in the app's own suggestions.
+
+If a group no longer qualifies, for example because late entries take it over the limit, the whole shared walk is dropped and the organiser is told which classes were in it. Keeping two of its three classes would be the app choosing who walks together. A starred class with no starred neighbour on the same course is dropped in the same way.
 
 ## Alternatives rejected
 
@@ -90,7 +92,8 @@ Neighbouring starred classes on the same course are then divided into groups tha
 **Trade-offs:**
 - If the Royal Kennel Club rules that "consecutive heights" means adjacent in size, some shared walks the app allows will break the regulation and the rule here must be tightened
 - Two touching groups on the same course both carry `*`, so a competitor cannot tell from the file where one ends and the next begins; the organiser has to explain it
-- The mark depends on Agility Plaza keeping the class name from the uploaded file, which has not been confirmed. If Plaza matches on its own class ID and ignores the name, the mark never reaches competitors
+- When touching groups on one course can be divided in more than one way, import may group them differently from the organiser: three pairs in a row come back as two groups of three if the entries allow it
+- The mark depends on Agility Plaza publishing the class name from the uploaded file rather than its own copy. A test show confirmed that it does. If Plaza stops doing so, the mark no longer reaches competitors
 - A class whose real name ends in `*` would lose it on import. None of the 500 classes in the two real shows does
 - Rings can run slightly later than planned, because the time to reset jump heights is not counted
 - Go and TypeScript must both apply the zero gap, checked by `npm run check:timing-parity`

@@ -422,6 +422,12 @@ type ShowPlan struct {
 	DayPlans      []*DayPlan   `json:"dayPlans"`
 	Timing        TimingConfig `json:"timing"`
 	OverviewCells [][]string   `json:"overviewCells"` // raw Overview tab, preserved unchanged on export
+
+	// DroppedWalks lists the shared walks marked in the imported file that could
+	// not be kept. It is news about the import rather than part of the plan, so
+	// `json:"-"` leaves it out of the plan's JSON (and so out of saved plans);
+	// the import handler sends it beside the plan. nil when none were dropped.
+	DroppedWalks []DroppedWalk `json:"-"`
 }
 
 // ---- ScheduleOptions ----

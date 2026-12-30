@@ -48,9 +48,14 @@ const FAQS: { id: string; question: string; answer: React.ReactNode }[] = [
           tells you when it does, and you can undo it. Auto-order keeps shared walks together.
         </p>
         <p>
-          The rules also say competitors must be told before the day of the show. The exported file
-          doesn't show shared walks yet, so you'll need to tell them yourself, and save your plan
-          here to keep them.
+          When you export, every class in a shared walk gets a * after its name, so it shows on the
+          ring plan Agility Plaza publishes. The rules say competitors must be told before the day
+          of the show, so explain what the * means. Two shared walks can be next to each other, so
+          say which classes walk together too.
+        </p>
+        <p>
+          If you import the file again, the shared walks come back. If late entries have taken one
+          to 40 or more, it's left out and the planner tells you which classes were in it.
         </p>
       </>
     ),

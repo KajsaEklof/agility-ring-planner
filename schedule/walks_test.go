@@ -1,8 +1,14 @@
 package schedule
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
+
+	"github.com/xuri/excelize/v2"
 )
 
 // These tests cover shared walks (walks.go): two or three small classes that
@@ -305,4 +311,264 @@ func TestReorderKeepsEverySharedWalkOnARealDay(t *testing.T) {
 		t.Error("no ring was reordered, so this test proved nothing")
 	}
 	t.Logf("%d links kept across %d reordered rings; clashes %d to %d", total, changed, res.ClashesBefore, res.ClashesAfter)
+}
+
+// ---- the * mark in the Agility Plaza file ----
+
+// plazaClass builds a class from the text of an Agility Plaza cell, such as
+// "4 Sml Agility C1-2", so that a test reads like the spreadsheet does. The
+// Agility Plaza ID in front is made up from the class number.
+func plazaClass(t *testing.T, text string, entries int) *Class {
+	t.Helper() // makes a failure point at the calling test, not at this line
+	number, _, _ := strings.Cut(text, " ")
+	c := parseClassText("20000000" + number + ": " + text)
+	if c == nil {
+		t.Fatalf("%q did not parse", text)
+	}
+	c.Entries = entries
+	return c
+}
+
+// oneDay wraps rings in a one-day show whose times have been worked out, ready
+// to export. Rings are named "Ring: 1", "Ring: 2" and so on, as in a real file.
+func oneDay(tc TimingConfig, rings ...*Ring) *ShowPlan {
+	for i, r := range rings {
+		r.Number, r.Name = i+1, fmt.Sprintf("Ring: %d", i+1)
+		r.Slots = RecalculateRing(r, tc)
+	}
+	day := &DayPlan{Date: "Saturday, 23 August 2025", Rings: rings}
+	return &ShowPlan{Identifier: "123", DayPlans: []*DayPlan{day}, Timing: tc}
+}
+
+// exportCells exports a plan and returns the class cells written to the given
+// column of its first sheet, without the Agility Plaza IDs, e.g. ["4 Sml Agility
+// C1-2*"]. Column "D" holds the first ring, "F" the second, "B" Unassigned.
+func exportCells(t *testing.T, plan *ShowPlan, column string) []string {
+	t.Helper()
+	data, err := ExportXLSX(plan)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	f, err := excelize.OpenReader(bytes.NewReader(data))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	defer f.Close() // runs when this function returns
+	var out []string
+	for row := 9; row < 40; row++ {
+		cell, err := f.GetCellValue(plan.DayPlans[0].Date, fmt.Sprintf("%s%d", column, row))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, name, found := strings.Cut(cell, ": "); found {
+			out = append(out, name)
+		}
+	}
+	return out
+}
+
+// TestExportMarksSharedWalks checks that every class in a shared walk gets a *
+// straight after its name, and that no other class does.
+func TestExportMarksSharedWalks(t *testing.T) {
+	c := func(text string, entries int) *Class { return plazaClass(t, text, entries) }
+	tc := DefaultTiming()
+
+	// Two walks next to each other (4+30 and 17+43), then a class on its own.
+	first := share(boardRing(1, c("4 Sml Agility C1-2", 5), c("30 Int Agility C1-2", 12),
+		c("17 Med Agility C1-2", 16), c("43 Lge Agility C1-2", 20), c("5 Sml Agility C3-4", 17)), 1, 3)
+	// Flags that break the rule, as a damaged saved plan might hold: 60 entries,
+	// then a different course.
+	second := boardRing(2, c("6 Sml Agility C5-7", 30), c("7 Med Agility C5-7", 30), c("8 Sml Jumping C5-7", 5))
+	plan := oneDay(tc, first, second)
+	share(second, 1, 2)
+	plan.DayPlans[0].Unassigned = []*Class{c("9 Sml Agility C1-2", 5)}
+
+	for _, want := range []struct {
+		column string
+		cells  []string
+	}{
+		{"D", []string{"4 Sml Agility C1-2*", "30 Int Agility C1-2*", "17 Med Agility C1-2*", "43 Lge Agility C1-2*", "5 Sml Agility C3-4"}},
+		{"F", []string{"6 Sml Agility C5-7", "7 Med Agility C5-7", "8 Sml Jumping C5-7"}},
+		{"B", []string{"9 Sml Agility C1-2"}},
+	} {
+		if got := exportCells(t, plan, want.column); !slices.Equal(got, want.cells) {
+			t.Errorf("column %s: got %q, want %q", want.column, got, want.cells)
+		}
+	}
+}
+
+// TestCutWalkMark checks that the mark comes off a class name whatever the name
+// ends in, and that the class underneath is then read in full.
+func TestCutWalkMark(t *testing.T) {
+	cases := []struct {
+		cell   string
+		text   string
+		marked bool
+		grades []int
+	}{
+		{"1: 4 Sml Agility C1-2*", "1: 4 Sml Agility C1-2", true, []int{1, 2}},
+		{"1: 4 Sml Agility C1-2 * ", "1: 4 Sml Agility C1-2", true, []int{1, 2}},
+		{"1: 4 Sml Agility C1-2", "1: 4 Sml Agility C1-2", false, []int{1, 2}},
+		{"1: 90 Med Senior Jumping 60+*", "1: 90 Med Senior Jumping 60+", true, nil},
+	}
+	for _, c := range cases {
+		text, marked := cutWalkMark(c.cell)
+		if text != c.text || marked != c.marked {
+			t.Errorf("%q: got %q, %v; want %q, %v", c.cell, text, marked, c.text, c.marked)
+		}
+		if got := parseClassText(text).Grades; !slices.Equal(got, c.grades) {
+			t.Errorf("%q: grades %v, want %v", c.cell, got, c.grades)
+		}
+	}
+}
+
+// TestDivideRun covers how a run of marked classes is cut back into walks. Each
+// number is the entries of one class.
+func TestDivideRun(t *testing.T) {
+	cases := []struct {
+		name    string
+		entries []int
+		want    []int
+	}{
+		{"a class with no partner", []int{5}, []int{1}},
+		{"two", []int{5, 5}, []int{2}},
+		{"three", []int{5, 5, 5}, []int{3}},
+		{"four can only be two pairs", []int{5, 5, 5, 5}, []int{2, 2}},
+		{"five: the larger walk goes first when both ways work", []int{5, 5, 5, 5, 5}, []int{3, 2}},
+		{"five: the first three are over the limit", []int{20, 15, 5, 5, 5}, []int{2, 3}},
+		{"six: two threes save more walks than three pairs", []int{5, 5, 5, 5, 5, 5}, []int{3, 3}},
+		{"six: pairs when threes are over the limit", []int{15, 15, 15, 15, 15, 15}, []int{2, 2, 2}},
+		{"four: a pair over the limit does not affect the other", []int{5, 5, 30, 30}, []int{2, 2}},
+		{"three over the limit stay one walk, to be dropped whole", []int{10, 10, 30}, []int{3}},
+	}
+	for _, c := range cases {
+		var classes []*Class
+		for i, n := range c.entries {
+			classes = append(classes, boardClass(i+1, HeightSmall, TypeAgility, n))
+		}
+		if got := divideRun(classes); !slices.Equal(got, c.want) {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}
+
+// TestRestoreWalks checks which marked classes walk together after an import and
+// which walks are reported as dropped.
+func TestRestoreWalks(t *testing.T) {
+	c := func(n, entries int, typ ClassType) *Class { return boardClass(n, HeightSmall, typ, entries) }
+	ring := boardRing(1,
+		c(1, 10, TypeAgility), c(2, 10, TypeAgility), // marked: kept
+		c(3, 10, TypeAgility),                        // not marked
+		c(4, 10, TypeAgility),                        // marked, but its neighbours can't join it
+		c(5, 20, TypeJumping), c(6, 26, TypeJumping), // marked: 46 entries
+		c(7, 10, TypeSteeplechase), c(8, 10, TypeSteeplechase)) // marked: kept
+	marked := []bool{true, true, false, true, true, true, true, true}
+
+	dropped := restoreWalks(ring.Slots, marked)
+
+	if got, want := links(ring.Slots), []bool{false, true, false, false, false, false, false, true}; !sameBools(got, want) {
+		t.Errorf("links: got %v, want %v", got, want)
+	}
+	var numbers [][]int
+	for _, walk := range dropped {
+		var ns []int
+		for _, cls := range walk {
+			ns = append(ns, cls.Number)
+		}
+		numbers = append(numbers, ns)
+	}
+	if got, want := fmt.Sprint(numbers), "[[4] [5 6]]"; got != want {
+		t.Errorf("dropped: got %s, want %s", got, want)
+	}
+}
+
+// ringSummary writes a ring as one line per class with everything that must
+// survive a trip through the file: number, height, type, format, grades,
+// entries, times and whether it walks with the class before it.
+func ringSummary(slots []*ClassSlot) string {
+	var b strings.Builder // collects text without making a new string each time
+	for _, s := range slots {
+		c := s.Class
+		fmt.Fprintf(&b, "%s %d%s %s %s %s%v %d entries %s-%s together=%v\n", c.AgilityPlazaID, c.Number, c.NumberLabel,
+			c.Height, c.Type, c.Format, c.Grades, c.Entries, s.StartStr(), s.EndStr(), s.WalksWithPrevious)
+	}
+	return b.String()
+}
+
+// TestSharedWalksSurviveExportAndImport exports a plan and imports the file
+// again: the classes, their grades, their times and the shared walks must all
+// come back.
+func TestSharedWalksSurviveExportAndImport(t *testing.T) {
+	c := func(text string, entries int) *Class { return plazaClass(t, text, entries) }
+	tc := DefaultTiming()
+	tc.LunchBreakMins = 30
+	plan := oneDay(tc,
+		// A walk of three, then a walk of two on the same course.
+		share(boardRing(1, c("4 Sml Agility C1-2", 5), c("30 Int Agility C1-2", 12), c("17 Med Agility C1-2", 16),
+			c("43 Lge Agility C1-2", 20), c("57a Mic Agility C1-2", 4), c("5 Sml Agility C3-4", 17)), 1, 2, 4),
+		// A class with no grades, and enough classes for a lunch break.
+		share(boardRing(2, c("90 Med Senior Jumping 60+", 9), c("91 Lge Senior Jumping 60+", 14),
+			c("10 Lge Agility G1-3", 90), c("11 Med Agility G1-3", 60), c("12 Sml Agility G1-3", 20), c("13 Int Agility G1-3", 19)), 1, 5),
+	)
+
+	data, err := ExportXLSX(plan)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	back, err := ParseXLSX(data, tc)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	for i, r := range plan.DayPlans[0].Rings {
+		if got, want := ringSummary(back.DayPlans[0].Rings[i].Slots), ringSummary(r.Slots); got != want {
+			t.Errorf("%s: got\n%swant\n%s", r.Name, got, want)
+		}
+	}
+	if len(back.DroppedWalks) != 0 {
+		t.Errorf("nothing should be dropped, got %d", len(back.DroppedWalks))
+	}
+}
+
+// TestRealShowSurvivesExportWithEveryWalkShared does the same with a real show
+// in which every walk that can be shared is.
+func TestRealShowSurvivesExportWithEveryWalkShared(t *testing.T) {
+	_, plan := loadMixed(t)
+	walks := 0
+	for _, day := range plan.DayPlans {
+		for _, r := range day.Rings {
+			for i := range r.Slots {
+				r.Slots[i].WalksWithPrevious = i > 0
+			}
+			// The timing pass keeps the flags that fit the rule and clears the rest.
+			r.Slots = RecalculateRing(r, plan.Timing)
+			for _, linked := range links(r.Slots) {
+				if linked {
+					walks++
+				}
+			}
+		}
+	}
+	if walks == 0 {
+		t.Fatal("no walk was shared, so this test would prove nothing")
+	}
+
+	data, err := ExportXLSX(plan)
+	if err != nil {
+		t.Fatalf("export: %v", err)
+	}
+	back, err := ParseXLSX(data, plan.Timing)
+	if err != nil {
+		t.Fatalf("import: %v", err)
+	}
+	for d, day := range plan.DayPlans {
+		for i, r := range day.Rings {
+			if got, want := ringSummary(back.DayPlans[d].Rings[i].Slots), ringSummary(r.Slots); got != want {
+				t.Errorf("%s %s: got\n%swant\n%s", day.Date, r.Name, got, want)
+			}
+		}
+	}
+	if len(back.DroppedWalks) != 0 {
+		t.Errorf("nothing should be dropped, got %d", len(back.DroppedWalks))
+	}
+	t.Logf("%d walks saved, all restored", walks)
 }

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
+import { toast } from 'sonner'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,7 +12,8 @@ import { useAuth } from '@/lib/AuthContext'
 import { useCurrentPlan } from '@/lib/PlanContext'
 import ConfirmDialog from '../components/ConfirmDialog'
 import { displayShowName } from '../lib/showName'
-import type { ShowPlan } from '../types'
+import { droppedWalkLines } from '../lib/walks'
+import type { DroppedWalk, ShowPlan } from '../types'
 import ErrorMessage from '../components/ErrorMessage'
 
 interface Props {
@@ -56,6 +58,30 @@ function checkRingPlanFile(file: File): string | null {
     return `“${file.name}” is in the older Excel format. Open it in Excel, save it as an Excel Workbook (.xlsx), then choose the new file.`
   }
   return `“${file.name}” isn't an Excel spreadsheet. Choose the ring plan you downloaded from Agility Plaza; its name ends in .xlsx.`
+}
+
+/**
+ * Tells the organiser which shared course walks in the file could not be kept,
+ * e.g. because late entries have taken one over the limit. Does nothing when
+ * `dropped` is empty.
+ *
+ * It stays until it is closed: competitors may already have been told that these
+ * classes walk together, so it must not vanish while the board is loading. The
+ * pop-up belongs to the whole app (main.tsx), so it carries over to the board.
+ */
+function showDroppedWalks(dropped: DroppedWalk[]) {
+  if (dropped.length === 0) return
+  toast(dropped.length === 1 ? "A shared course walk wasn't kept" : `${dropped.length} shared course walks weren't kept`, {
+    description: (
+      <>
+        {droppedWalkLines(dropped).map((line, i) => (
+          <p key={i} className={i > 0 ? 'mt-2' : undefined}>{line}</p>
+        ))}
+      </>
+    ),
+    duration: Infinity,
+    closeButton: true,
+  })
 }
 
 const DEFAULT_TIMING = {
@@ -135,6 +161,7 @@ export default function UploadPage({ onPlanLoaded }: Props) {
       if (!json.success) throw new Error(json.error ?? SERVER_MESSAGE)
       onPlanLoaded(json.plan)
       navigate('/plan')
+      showDroppedWalks(json.droppedWalks ?? [])
     } catch (e) {
       setError(e instanceof Error ? e.message : SERVER_MESSAGE)
     } finally {

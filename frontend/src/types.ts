@@ -157,3 +157,19 @@ export interface OptimiseResponse {
   sampleRing?: number
   result: ReorderResult
 }
+
+/**
+ * A shared course walk that an imported file marked with * but that import could
+ * not keep. Mirrors schedule.DroppedWalk in Go, and arrives beside the plan in
+ * the answer from /api/import.
+ *
+ * - `date`: the day's sheet name, e.g. "Saturday, 23 August 2025".
+ * - `ring`: the ring's name in the file, e.g. "Ring: 1".
+ * - `classes`: the classes that were marked. Two or three when together they are
+ *   over the entries limit; one when it had no class to walk with.
+ */
+export interface DroppedWalk {
+  date: string
+  ring: string
+  classes: Class[]
+}

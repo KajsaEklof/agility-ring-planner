@@ -1,7 +1,8 @@
-import type { Class, ClassSlot, DayPlan, Ring } from '../types'
+import type { Class, ClassSlot, DayPlan, DroppedWalk, Ring, ShowPlan } from '../types'
 // The `.ts` ending lets Node run this file directly for its tests
 // (walks.test.ts); Vite and TypeScript accept it too.
 import { classLabel } from './classLabel.ts'
+import { shortDayLabel } from './dayLabel.ts'
 
 /**
  * Shared walks: one course walk taken together by two or three small classes,
@@ -309,4 +310,34 @@ export function stopSharingWalk(day: DayPlan, classNumber: number): DayPlan {
   return editSlots(day, classNumber, (slots, index) =>
     slots.map((s, i) =>
       (i === index || i === index + 1) && s.walksWithPrevious ? { ...s, walksWithPrevious: undefined } : s))
+}
+
+// ---- the * mark in the Agility Plaza file --------------------------------------
+
+/**
+ * Whether any class in the show shares a course walk, on any day. If so, the
+ * exported file has * after some class names and the organiser has to explain it
+ * to competitors.
+ */
+export function hasSharedWalk(plan: ShowPlan): boolean {
+  return plan.dayPlans.some(day => day.rings.some(ring => (ring.slots ?? []).some(s => s.walksWithPrevious)))
+}
+
+/**
+ * What to tell the organiser about shared walks that an import could not keep,
+ * one sentence for each, e.g. "#5 Sml C1–2 Agility and #6 Med C1–2 Agility in
+ * Ring: 1 on Sat 23 Aug: 46 entries, the limit is 39."
+ *
+ * At most `limit` walks are listed, so the message fits on the screen; the last
+ * line then says how many more there are, e.g. "And 2 more."
+ */
+export function droppedWalkLines(dropped: DroppedWalk[], limit = 4): string[] {
+  const lines = dropped.slice(0, limit).map(({ date, ring, classes }) => {
+    // The marked classes are neighbours on one course and never more than three,
+    // so when there are several, the entries limit is what they break.
+    const reason = classes.length === 1 ? 'no class next to it to walk with' : walkBlocker(classes)
+    return `${joinWords(classes.map(classLabel))} in ${ring} on ${shortDayLabel(date)}: ${reason}.`
+  })
+  if (dropped.length > limit) lines.push(`And ${dropped.length - limit} more.`)
+  return lines
 }

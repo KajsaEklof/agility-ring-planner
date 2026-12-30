@@ -12,6 +12,8 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { recalculateDayPlan } from '../src/lib/timing.ts'
 import {
+  droppedWalkLines,
+  hasSharedWalk,
   keepSharedWalks,
   reorderRing,
   shareWalkWithNext,
@@ -160,4 +162,25 @@ test('Auto-order reversing a walk keeps it, and keeps a hand-placed lunch out of
   const reversed = reorderRing(ring, [b, a, c])
   assert.equal(order({ ...day, rings: [reversed] }), '2 1* 3')
   assert.equal(reversed.lunchBreakPosition, 1) // still after the whole walk
+})
+
+test('the export reminder is needed only when some day has a shared walk', () => {
+  const plan = (...dayPlans: DayPlan[]) =>
+    ({ identifier: '1', showName: '', dayPlans, timing: TIMING, overviewCells: [] })
+  const alone = dayOf(threeSmall())
+  assert.equal(hasSharedWalk(plan(alone)), false)
+  assert.equal(hasSharedWalk(plan(alone, shareAfter(alone, 2))), true)
+})
+
+test('a shared walk dropped on import is named with its place and the reason', () => {
+  const [small, medium, intermediate] = [slot(5, 'Small', 20), slot(6, 'Medium', 26), slot(7, 'Intermediate', 3)].map(s => s.class)
+  const at = { date: 'Saturday, 23 August 2025', ring: 'Ring: 1' }
+  assert.deepEqual(droppedWalkLines([{ ...at, classes: [small, medium] }, { ...at, classes: [intermediate] }]), [
+    '#5 Sml G1–2 Agility and #6 Med G1–2 Agility in Ring: 1 on Sat 23 Aug: 46 entries, the limit is 39.',
+    '#7 Int G1–2 Agility in Ring: 1 on Sat 23 Aug: no class next to it to walk with.',
+  ])
+  // A long list is cut short so the message fits on the screen.
+  const many = Array.from({ length: 6 }, () => ({ ...at, classes: [intermediate] }))
+  assert.equal(droppedWalkLines(many).length, 5)
+  assert.equal(droppedWalkLines(many).at(-1), 'And 2 more.')
 })

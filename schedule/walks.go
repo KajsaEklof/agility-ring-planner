@@ -1,5 +1,7 @@
 package schedule
 
+import "strings"
+
 // ============================================================================
 // Shared walks
 //
@@ -155,4 +157,172 @@ func endOfWalk(classes []*Class, groups map[*Class]int, i int) int {
 		i++
 	}
 	return i
+}
+
+// ============================================================================
+// The * mark in the Agility Plaza file
+//
+// The spreadsheet has no field for a shared walk, so export writes a * straight
+// after the name of every class in one, e.g. "4 Sml Agility C1-2*", and import
+// reads the walks back from those marks. A * says only "this class shares a
+// walk", not with whom, so import has to work out the groups.
+// ============================================================================
+
+// walkMark is what export adds to the name of a class in a shared walk.
+const walkMark = "*"
+
+// DroppedWalk is a shared walk that a file asked for but that import could not
+// keep, so that the organiser can be told. There are two ways it happens: late
+// entries have taken the walk over the limit, or a class is marked but has no
+// marked neighbour on the same course to walk with.
+//
+// The `json:"..."` tags are the field names the browser receives.
+type DroppedWalk struct {
+	Date    string   `json:"date"`    // the day's sheet name, e.g. "Saturday, 23 August 2025"
+	Ring    string   `json:"ring"`    // the ring's name in the file, e.g. "Ring: 1"
+	Classes []*Class `json:"classes"` // the classes that were marked; one when it had no partner
+}
+
+// sharesWalk reports, for each slot of a ring, whether the class is part of a
+// shared walk, and so whether export marks it.
+//
+// This differs from the WalksWithPrevious flag, which is false on the first
+// class of a walk: for Sml, Med*, Int (flag on Med) the result is [true true
+// false]. The flags are checked against the rule once more, because a saved
+// plan is only data and the mark is something competitors act on.
+func sharesWalk(slots []*ClassSlot) []bool {
+	lunchAfter := -1
+	for i, s := range slots {
+		if s.LunchBreakAfter {
+			lunchAfter = i
+		}
+	}
+	shared := make([]bool, len(slots))
+	for i, linked := range sharedWalkLinks(slots, lunchAfter) {
+		if linked {
+			// links[0] is never true, so i-1 is always a valid index.
+			shared[i-1], shared[i] = true, true
+		}
+	}
+	return shared
+}
+
+// cutWalkMark takes the mark off the end of a class cell.
+//
+// Input: the text of a cell, e.g. "2031371778: 4 Sml Agility C1-2*". Output: the
+// text without the mark, and whether there was one. It must run before
+// parseClassText, which would not recognise "C1-2*" as a grade range: the class
+// would have no grades, never clash, and be exported without them.
+//
+// Any spaces around the mark go too, in case the name was edited by hand.
+func cutWalkMark(cell string) (text string, marked bool) {
+	cell = strings.TrimSpace(cell)
+	// TrimRight removes every trailing character that is in the given set, here
+	// stars and spaces, so "C1-2 *" and "C1-2*" both give "C1-2".
+	text = strings.TrimRight(cell, walkMark+" ")
+	return text, text != cell
+}
+
+// restoreWalks sets the WalksWithPrevious flags on a freshly imported ring from
+// the marks in the file.
+//
+// Inputs: the ring's slots in running order, and for each slot whether its class
+// was marked. The slots are changed in place. Output: the walks that could not
+// be kept, each as its list of classes; nil when every one was.
+//
+// Marked neighbours on the same course form a run, and each run is divided into
+// walks by divideRun. Example: Sml*, Med*, Int, Lge* gives the run Sml+Med,
+// which becomes one walk, and the run Lge, which has no partner and is dropped.
+func restoreWalks(slots []*ClassSlot, marked []bool) (dropped [][]*Class) {
+	for start := 0; start < len(slots); {
+		if !marked[start] {
+			start++
+			continue
+		}
+		end := start + 1 // one past the last slot of the run
+		for end < len(slots) && marked[end] && slots[end-1].Class.IsSameCourse(slots[end].Class) {
+			end++
+		}
+
+		at := start // the first slot of the walk being restored
+		for _, size := range divideRun(slotsToClasses(slots[start:end])) {
+			walk := slotsToClasses(slots[at : at+size])
+			if size > 1 && canShareWalk(walk) {
+				for i := at + 1; i < at+size; i++ {
+					slots[i].WalksWithPrevious = true
+				}
+			} else {
+				dropped = append(dropped, walk)
+			}
+			at += size
+		}
+		start = end
+	}
+	return dropped
+}
+
+// divideRun works out which walks a run of marked classes was made of.
+//
+// Input: neighbouring marked classes on one course, in running order. Output:
+// the size of each walk from the first class to the last, adding up to the
+// length of the run, e.g. [3 2] for five classes.
+//
+// Every mark was put there by a walk of two or three classes, so the run is cut
+// into twos and threes with nobody left over. Four classes can only be two
+// pairs. Where there is a choice, the best division is the one that
+//
+//  1. leaves the fewest classes in a walk that breaks the entries limit, then
+//  2. saves the most walks, then
+//  3. puts the larger walk first, as the board's own suggestions do.
+//
+// A run of one class gives [1]: there is nobody for it to walk with.
+//
+// How it works: it fills in the best division of the last two classes, then the
+// last three, and so on back to the whole run. Each step tries a walk of three
+// and a walk of two at the front and adds the best division already found for
+// the rest. Solving small pieces first and reusing them is called dynamic
+// programming.
+func divideRun(classes []*Class) []int {
+	n := len(classes)
+	if n < 2 {
+		return []int{n}
+	}
+
+	// division is the best way found to divide the classes from some index to
+	// the end of the run. A struct type can be declared inside a function when
+	// nothing else needs it.
+	type division struct {
+		possible bool // false when no division exists, as for a single class
+		over     int  // classes in walks that break the limit, e.g. 2
+		saved    int  // walks saved by the rest: a walk of three saves two
+		first    int  // size of the first walk, 2 or 3
+	}
+	best := make([]division, n+1)
+	best[n] = division{possible: true} // no classes left: nothing to divide
+
+	for i := n - 2; i >= 0; i-- {
+		for size := maxSharedWalkClasses; size >= 2; size-- {
+			if i+size > n || !best[i+size].possible {
+				continue
+			}
+			d := best[i+size]
+			d.first = size
+			if canShareWalk(classes[i : i+size]) {
+				d.saved += size - 1
+			} else {
+				d.over += size
+			}
+			// Three is tried before two, so on a tie the larger walk stays.
+			b := best[i]
+			if !b.possible || d.over < b.over || (d.over == b.over && d.saved > b.saved) {
+				best[i] = d
+			}
+		}
+	}
+
+	var sizes []int
+	for i := 0; i < n; i += best[i].first {
+		sizes = append(sizes, best[i].first)
+	}
+	return sizes
 }

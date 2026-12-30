@@ -640,7 +640,7 @@ func RecalculateRing(ring *Ring, tc TimingConfig) []*ClassSlot {
 }
 
 // timeRing is the convenience path for callers that hold an ordered class list
-// and no pins — the parser and the v1 generator.
+// with no pins and no shared walks — the v1 generator.
 func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
 	slots := make([]*ClassSlot, len(classes))
 	for i, c := range classes {

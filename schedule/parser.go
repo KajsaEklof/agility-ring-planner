@@ -34,6 +34,9 @@ var ErrNotRingPlan = errors.New("not an Agility Plaza ring plan")
 // Errors wrap ErrNotXLSX when the bytes are not a spreadsheet, and
 // ErrNotRingPlan when the spreadsheet does not have a ring plan's layout, so
 // callers can tell the two apart with errors.Is.
+//
+// Shared course walks are restored from the * after a class name. Any that no
+// longer fit the rule are listed in the plan's DroppedWalks.
 func ParseXLSX(data []byte, timing TimingConfig) (*ShowPlan, error) {
 	f, err := excelize.OpenReader(bytes.NewReader(data))
 	if err != nil {
@@ -56,11 +59,14 @@ func ParseXLSX(data []byte, timing TimingConfig) (*ShowPlan, error) {
 			plan.Identifier = extractIdentifier(rows)
 			continue
 		}
-		day, err := parseDaySheet(f, sheetName, timing)
+		day, dropped, err := parseDaySheet(f, sheetName, timing)
 		if err != nil {
 			return nil, fmt.Errorf("sheet %q: %w", sheetName, err)
 		}
 		plan.DayPlans = append(plan.DayPlans, day)
+		// `dropped...` passes each item of the slice as its own argument, so
+		// append adds them one by one.
+		plan.DroppedWalks = append(plan.DroppedWalks, dropped...)
 	}
 
 	// A workbook with no day sheets would open as an empty board with nothing
@@ -83,10 +89,17 @@ func extractIdentifier(rows [][]string) string {
 	return ""
 }
 
-func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*DayPlan, error) {
+// parseDaySheet reads one day's sheet into a DayPlan, with times and clashes
+// worked out.
+//
+// Inputs: the open workbook, the sheet's name (which is the date, e.g.
+// "Saturday, 23 August 2025") and the show's timings. Outputs: the day, the
+// shared walks marked in the sheet that could not be kept (nil when there are
+// none), and an error wrapping ErrNotRingPlan when the sheet has another layout.
+func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*DayPlan, []DroppedWalk, error) {
 	rows, err := f.GetRows(sheetName)
 	if err != nil {
-		return nil, fmt.Errorf("reading rows: %w", err)
+		return nil, nil, fmt.Errorf("reading rows: %w", err)
 	}
 
 	// Find header row: the row containing "Unassigned"
@@ -103,7 +116,7 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		}
 	}
 	if headerRowIdx < 0 {
-		return nil, fmt.Errorf("%w: could not find header row containing 'Unassigned'", ErrNotRingPlan)
+		return nil, nil, fmt.Errorf("%w: could not find header row containing 'Unassigned'", ErrNotRingPlan)
 	}
 
 	headerRow := rows[headerRowIdx]
@@ -125,7 +138,7 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		}
 	}
 	if unassignedCol < 0 {
-		return nil, fmt.Errorf("%w: Unassigned column not found in header row", ErrNotRingPlan)
+		return nil, nil, fmt.Errorf("%w: Unassigned column not found in header row", ErrNotRingPlan)
 	}
 
 	day := &DayPlan{
@@ -135,6 +148,8 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		Unassigned: make([]*Class, 0),
 		Clashes:    make([]Clash, 0),
 	}
+
+	var dropped []DroppedWalk
 
 	// Parse each ring column
 	for ri, rc := range ringCols {
@@ -147,6 +162,7 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		entriesCol := rc.col + 1
 
 		var pendingAnnotation string
+		var marked []bool // for each slot, whether its class name ended in *
 		for i := headerRowIdx + 1; i < len(rows); i++ {
 			cell := cellAt(rows[i], classCol)
 			if cell == "" {
@@ -164,7 +180,8 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 			case strings.HasPrefix(cell, "Heights:"):
 				pendingAnnotation = cell
 			default:
-				cls := parseClassText(cell)
+				text, isMarked := cutWalkMark(cell)
+				cls := parseClassText(text)
 				if cls == nil {
 					continue
 				}
@@ -172,13 +189,19 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 				cls.HeightsAnnotation = pendingAnnotation
 				pendingAnnotation = ""
 				ring.Slots = append(ring.Slots, &ClassSlot{Class: cls})
+				marked = append(marked, isMarked)
 			}
 		}
 
-		// Compute clock times for this ring's classes
-		start := parseTimeStr(ring.StartTimeStr)
-		ordered := slotsToClasses(ring.Slots)
-		ring.Slots = timeRing(ordered, start, timing)
+		// Restore shared walks before working out times, as they remove gaps.
+		for _, classes := range restoreWalks(ring.Slots, marked) {
+			dropped = append(dropped, DroppedWalk{Date: day.Date, Ring: ring.Name, Classes: classes})
+		}
+
+		// Compute clock times for this ring's classes. The two nils mean the
+		// file says nothing about lunch, so the show's lunch break applies and
+		// is placed automatically.
+		ring.Slots = LayoutRingSlots(ring.Slots, parseTimeStr(ring.StartTimeStr), timing, nil, nil)
 
 		day.Rings = append(day.Rings, ring)
 	}
@@ -189,7 +212,11 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 		if cell == "" || isMetadataPrefix(cell) {
 			continue
 		}
-		cls := parseClassText(cell)
+		// A class moved out of its ring by hand may still carry the mark. It has
+		// no neighbours to walk with here, so only the name matters: `_` throws
+		// away the second result.
+		text, _ := cutWalkMark(cell)
+		cls := parseClassText(text)
 		if cls == nil {
 			continue
 		}
@@ -198,12 +225,13 @@ func parseDaySheet(f *excelize.File, sheetName string, timing TimingConfig) (*Da
 	}
 
 	day.Clashes = detectClashes(day.Rings)
-	return day, nil
+	return day, dropped, nil
 }
 
 // parseClassText parses an Agility Plaza class cell string into a Class.
 // Expected format: "{AP_ID}: {class_no} {height} {type} [{grade_range}]"
-// e.g. "2031371778: 3 Lge Agility G1-2" or "1254731535: 59 Anysize Agility"
+// e.g. "2031371778: 3 Lge Agility G1-2" or "1254731535: 59 Anysize Agility".
+// Take off the shared-walk mark first, with cutWalkMark.
 func parseClassText(text string) *Class {
 	text = strings.TrimSpace(text)
 	if text == "" || isMetadataPrefix(text) {
