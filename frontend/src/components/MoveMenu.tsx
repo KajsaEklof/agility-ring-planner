@@ -1,23 +1,29 @@
 import { useRef, useState } from 'react'
 import { Menu } from '@base-ui/react/menu'
-import { ArrowDown, ArrowUp, ChevronDown, Inbox, TriangleAlert } from 'lucide-react'
+import { ArrowDown, ArrowUp, ChevronDown, Footprints, Inbox, TriangleAlert, Unlink } from 'lucide-react'
+import { joinWords, type WalkOptions } from '../lib/walks'
 
 /**
  * What the organiser asked for from the Move menu. A "discriminated union":
  * TypeScript's way of saying "exactly one of these shapes", told apart by the
- * `kind` field. It is like a Go interface with four concrete types, and a
+ * `kind` field. It is like a Go interface with one concrete type per shape, and a
  * `switch (action.kind)` handles each one.
  *
  * - `earlier` / `later`: swap one place up or down within the class's own ring.
  * - `ring`: send the class to the end of another ring, e.g.
  *   `{ kind: 'ring', ringNumber: 2 }` means "the end of Ring 2".
  * - `unassign`: take the class off its ring and park it in the Unassigned column.
+ * - `shareWalk`: walk the course together with the class after it, so there is no
+ *   gap between them (docs/adr/0008-shared-walks.md).
+ * - `stopSharingWalk`: give the class its own course walk again.
  */
 export type MoveAction =
   | { kind: 'earlier' }
   | { kind: 'later' }
   | { kind: 'ring'; ringNumber: number }
   | { kind: 'unassign' }
+  | { kind: 'shareWalk' }
+  | { kind: 'stopSharingWalk' }
 
 /** A ring as the menu needs to name it, e.g. `{ number: 2, name: "Ring 2" }`. */
 export interface MoveTargetRing {
@@ -30,12 +36,13 @@ interface Props {
   classLabel: string
   /**
    * Where the class is now. `'unassigned'` for a class in the Unassigned column;
-   * otherwise the ring it is in and whether it is first or last there, so
-   * "Earlier" and "Later" can be switched off at the ends.
+   * otherwise the ring it is in, whether it is first or last there, so
+   * "Earlier" and "Later" can be switched off at the ends, and `walk`: who it
+   * shares a course walk with and whether the class after it could join.
    */
   where:
     | 'unassigned'
-    | { ring: MoveTargetRing; isFirst: boolean; isLast: boolean }
+    | { ring: MoveTargetRing; isFirst: boolean; isLast: boolean; walk: WalkOptions }
   /** Every ring on the day. The class's own ring is left out of the list. */
   rings: MoveTargetRing[]
   /** Called once with the chosen action; the menu closes itself afterwards. */
@@ -176,6 +183,45 @@ export default function MoveMenu({ classLabel, where, rings, onMove, showLabel, 
                   </>
                 )}
               </Menu.Group>
+
+              {/* Sharing a course walk. "Walk with next class" stays in the menu
+                  when the rule doesn't allow it, dimmed and with the reason, so
+                  an organiser who looks for it learns why rather than finding
+                  it missing. */}
+              {where !== 'unassigned' && (where.walk.next || where.walk.sharedWith.length > 0) && (
+                <Menu.Group>
+                  <Menu.GroupLabel className="mt-1 border-t border-border px-2 py-1 pt-2 text-xs font-medium text-muted-foreground">
+                    Course walk
+                  </Menu.GroupLabel>
+                  {where.walk.next && (
+                    <Menu.Item
+                      className={itemClass}
+                      disabled={where.walk.next.blocker !== null}
+                      onClick={() => onMove({ kind: 'shareWalk' })}
+                    >
+                      <Footprints aria-hidden="true" className="size-4 shrink-0" />
+                      <span className="flex flex-col">
+                        Walk with next class
+                        <span className="text-xs text-muted-foreground">
+                          {where.walk.next.blocker ??
+                            `${where.walk.next.label}, ${where.walk.next.entries} entries together`}
+                        </span>
+                      </span>
+                    </Menu.Item>
+                  )}
+                  {where.walk.sharedWith.length > 0 && (
+                    <Menu.Item className={itemClass} onClick={() => onMove({ kind: 'stopSharingWalk' })}>
+                      <Unlink aria-hidden="true" className="size-4 shrink-0" />
+                      <span className="flex flex-col">
+                        Stop sharing walk
+                        <span className="text-xs text-muted-foreground">
+                          Now with {joinWords(where.walk.sharedWith)}
+                        </span>
+                      </span>
+                    </Menu.Item>
+                  )}
+                </Menu.Group>
+              )}
 
               {otherRings.length > 0 && (
                 <Menu.Group>

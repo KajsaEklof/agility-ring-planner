@@ -14,6 +14,7 @@ import type { ShowPlan, TimingConfig } from '../types'
 import { recalculateDayPlan } from '../lib/timing'
 import { shortDayLabel } from '../lib/dayLabel'
 import { displayShowName } from '../lib/showName'
+import { hasSharedWalk } from '../lib/walks'
 import AppMenu from '../components/AppMenu'
 import Wordmark from '../components/Wordmark'
 import ClashTag from '../components/ClashTag'
@@ -177,9 +178,22 @@ export default function PlanPage({ plan, onPlanChange, savedPlanId, onSaved }: P
       URL.revokeObjectURL(url)
       // The end of the job: say what was downloaded, what state the plan is in,
       // and the one step left. Longer than a routine toast so it can be read.
+      // With a shared walk in the file there is also a duty to pass on, so the
+      // message says so and stays longer still.
+      const marked = hasSharedWalk(plan)
       toast.success(`“${fileName}” downloaded`, {
-        description: `${clashSummary(plan)} Next, import the file back into Agility Plaza.`,
-        duration: 12000,
+        description: (
+          <>
+            <p>{clashSummary(plan)} Next, import the file back into Agility Plaza.</p>
+            {marked && (
+              <p className="mt-2">
+                Classes marked * share a course walk. Royal Kennel Club rules say competitors must
+                be told before the day of the show.
+              </p>
+            )}
+          </>
+        ),
+        duration: marked ? 25000 : 12000,
       })
     } catch (e) {
       toast.error(e instanceof Error ? e.message : 'Export failed. Please try again.')

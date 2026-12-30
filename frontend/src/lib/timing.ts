@@ -1,4 +1,7 @@
 import type { Class, ClassSlot, Ring, DayPlan, TimingConfig, Clash } from '../types'
+// The `.ts` ending lets Node run this file directly for its tests and the
+// timing parity check; Vite and TypeScript accept it too.
+import { isSameCourse, sharedWalkLinks } from './walks.ts'
 
 export function toMins(hhmm: string): number {
   const [h, m] = hhmm.split(':').map(Number)
@@ -9,14 +12,6 @@ export function toHHMM(mins: number): string {
   const h = Math.floor(mins / 60) % 24
   const m = mins % 60
   return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`
-}
-
-function isSameCourse(a: Class, b: Class): boolean {
-  if (a.format === 'Anysize' || b.format === 'Anysize') return false
-  if (a.type !== b.type) return false
-  const ag = a.grades ?? [], bg = b.grades ?? []
-  if (ag.length !== bg.length) return false
-  return ag.every((g, i) => g === bg[i])
 }
 
 function gapMins(prev: Class | null, next: Class, timing: TimingConfig): number {
@@ -42,6 +37,10 @@ const DAY_MINS = 24 * 60
  * `pinOverrunMins` and still honoured: the plan is meant to show a conflict the
  * user has created, not quietly refuse to represent it.
  *
+ * A class that shares a course walk with the one before it starts the moment
+ * that one ends (see walks.ts). `walksWithPrevious` on the returned slots is the
+ * checked answer, so it is unset wherever the flag broke the rule.
+ *
  * `lunchAfter` is the slot index the break follows, or -1 for none.
  */
 function layoutRing(
@@ -52,9 +51,10 @@ function layoutRing(
   lunchMins: number,
 ): ClassSlot[] {
   let cur = startMins
+  const links = sharedWalkLinks(slots, lunchAfter)
 
   return slots.map((slot, i) => {
-    let gap = i > 0 ? gapMins(slots[i - 1].class, slot.class, timing) : 0
+    let gap = i > 0 && !links[i] ? gapMins(slots[i - 1].class, slot.class, timing) : 0
     let breakMins = 0
 
     if (lunchAfter >= 0 && i === lunchAfter + 1) {
@@ -85,6 +85,7 @@ function layoutRing(
       gapMins: gap,
       lunchBreakAfter: lunchAfter >= 0 && i === lunchAfter,
       pinOverrunMins: overrun > 0 ? overrun : undefined,
+      walksWithPrevious: links[i] || undefined,
     }
   })
 }
@@ -93,6 +94,13 @@ function layoutRing(
  * Slot index the lunch break follows: the manually dragged position when set,
  * otherwise the class boundary whose end time sits closest to 13:00. Returns -1
  * when no boundary falls in the 11:00–13:00 window.
+ *
+ * The automatic break never goes inside a shared walk, because people would walk
+ * the course long before they run it. If the only boundaries in the window are
+ * inside one, the break goes to the nearest boundary outside it, even though
+ * that is outside the window: a break at 13:10 is better than none.
+ *
+ * `laid` is the ring timed without a break, e.g. ten slots from 08:30.
  */
 function lunchPosition(ring: Ring, laid: ClassSlot[]): number {
   const manual = ring.lunchBreakPosition
@@ -102,15 +110,27 @@ function lunchPosition(ring: Ring, laid: ClassSlot[]): number {
   const WINDOW_MIN = 11 * 60
   const WINDOW_MAX = 13 * 60
 
-  let breakAfter = -1
-  let bestDist = Infinity
-  for (let i = 0; i < laid.length - 1; i++) {
-    const endMins = toMins(laid[i].endTime)
-    if (endMins < WINDOW_MIN || endMins > WINDOW_MAX) continue
-    const dist = Math.abs(endMins - LUNCH)
-    if (dist < bestDist) { bestDist = dist; breakAfter = i }
+  const inWindow = (mins: number) => mins >= WINDOW_MIN && mins <= WINDOW_MAX
+
+  // The boundary outside any shared walk whose end time is closest to 13:00,
+  // or -1 if there is none.
+  const nearest = (windowOnly: boolean): number => {
+    let found = -1
+    let bestDist = Infinity
+    for (let i = 0; i < laid.length - 1; i++) {
+      const endMins = toMins(laid[i].endTime)
+      if (laid[i + 1].walksWithPrevious || (windowOnly && !inWindow(endMins))) continue
+      const dist = Math.abs(endMins - LUNCH)
+      if (dist < bestDist) { bestDist = dist; found = i }
+    }
+    return found
   }
-  return breakAfter
+
+  const best = nearest(true)
+  if (best !== -1) return best
+  const onlyInsideWalks = laid.some((s, i) =>
+    i < laid.length - 1 && laid[i + 1].walksWithPrevious && inWindow(toMins(s.endTime)))
+  return onlyInsideWalks ? nearest(false) : -1
 }
 
 export function recalculateRing(ring: Ring, timing: TimingConfig): Ring {

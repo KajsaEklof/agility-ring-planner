@@ -263,6 +263,13 @@ type ClassSlot struct {
 	// the pin is still honoured, so the plan shows the conflict rather than
 	// hiding it.
 	PinOverrunMins int `json:"pinOverrunMins,omitempty"`
+
+	// WalksWithPrevious is true when this class shares a course walk with the
+	// class just before it in the ring, e.g. true on "Med G1-2" when Sml G1-2
+	// and Med G1-2 walk together. There is then no gap between the two. Chosen
+	// by the show manager; see walks.go for the rule and how a walk of three is
+	// stored. `omitempty` leaves the field out of the JSON when it is false.
+	WalksWithPrevious bool `json:"walksWithPrevious,omitempty"`
 }
 
 func (s *ClassSlot) StartStr() string { return s.StartTime.Format("15:04") }
@@ -280,6 +287,8 @@ type slotWire struct {
 	LunchBreakAfter bool   `json:"lunchBreakAfter,omitempty"`
 	PinnedStart     string `json:"pinnedStart,omitempty"`
 	PinOverrunMins  int    `json:"pinOverrunMins,omitempty"`
+
+	WalksWithPrevious bool `json:"walksWithPrevious,omitempty"`
 }
 
 // MarshalJSON serialises times as "HH:MM" strings so the JS client can read them directly.
@@ -292,6 +301,8 @@ func (s *ClassSlot) MarshalJSON() ([]byte, error) {
 		LunchBreakAfter: s.LunchBreakAfter,
 		PinnedStart:     s.PinnedStart,
 		PinOverrunMins:  s.PinOverrunMins,
+
+		WalksWithPrevious: s.WalksWithPrevious,
 	})
 }
 
@@ -306,6 +317,7 @@ func (s *ClassSlot) UnmarshalJSON(data []byte) error {
 	s.LunchBreakAfter = w.LunchBreakAfter
 	s.PinnedStart = w.PinnedStart
 	s.PinOverrunMins = w.PinOverrunMins
+	s.WalksWithPrevious = w.WalksWithPrevious
 	base := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
 	if t, err := time.Parse("15:04", w.StartTime); err == nil {
 		s.StartTime = base.Add(time.Duration(t.Hour())*time.Hour + time.Duration(t.Minute())*time.Minute)
@@ -410,6 +422,12 @@ type ShowPlan struct {
 	DayPlans      []*DayPlan   `json:"dayPlans"`
 	Timing        TimingConfig `json:"timing"`
 	OverviewCells [][]string   `json:"overviewCells"` // raw Overview tab, preserved unchanged on export
+
+	// DroppedWalks lists the shared walks marked in the imported file that could
+	// not be kept. It is news about the import rather than part of the plan, so
+	// `json:"-"` leaves it out of the plan's JSON (and so out of saved plans);
+	// the import handler sends it beside the plan. nil when none were dropped.
+	DroppedWalks []DroppedWalk `json:"-"`
 }
 
 // ---- ScheduleOptions ----

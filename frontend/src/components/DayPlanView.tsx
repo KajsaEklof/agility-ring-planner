@@ -39,6 +39,7 @@ import HistoryList from './HistoryList'
 import type { MoveAction, MoveTargetRing } from './MoveMenu'
 import { clashCountText, clashDetails, clashPairSentence, type ClashDetail } from '../lib/clashes'
 import { classLabel } from '../lib/classLabel'
+import { joinWords, keepSharedWalks, shareWalkWithNext, stopSharingWalk, walkLossText, walkRange } from '../lib/walks'
 import { describeClassMove, locateClass, type DayHistory, type EditDescription } from '../lib/history'
 import RingColumn from './RingColumn'
 import { HeightKey } from './HeightTag'
@@ -120,7 +121,8 @@ function findActiveSlot(day: DayPlan, classNum: number): ClassSlot | null {
 
 /**
  * Move a class to `index` within `toId`, adjusting lunchBreakPosition at both
- * ends. Times are not written here — recalculateDayPlan derives them from the
+ * ends and keeping shared course walks for the classes that are still next to
+ * each other. Times are not written here — recalculateDayPlan derives them from the
  * new slot order.
  */
 function applyMove(
@@ -186,7 +188,7 @@ function applyMove(
     unassigned = next
   }
 
-  return { ...day, rings, unassigned }
+  return keepSharedWalks(day, { ...day, rings, unassigned })
 }
 
 /**
@@ -531,6 +533,10 @@ export default function DayPlanView({ day, timing, onDayChange, history, onGoToH
    *   nothing else has changed since.
    */
   function moveClass(classNumber: number, action: MoveAction) {
+    if (action.kind === 'shareWalk' || action.kind === 'stopSharingWalk') {
+      changeWalk(classNumber, action.kind)
+      return
+    }
     const day = currentDay
     const fromId = findContainerId(day, classNumber)
     const before = findActiveSlot(day, classNumber)
@@ -572,18 +578,65 @@ export default function DayPlanView({ day, timing, onDayChange, history, onGoToH
     // dismissMoveHint()
 
     // The card may now be in a different column, which React builds as a new
-    // element, so the focus the keyboard user had would fall back to the top of
-    // the page. Hand it to the moved card's Move button in its new place. Done
-    // on the next animation frame, after React has drawn the new board.
+    // element, so hand the focus to its Move button in its new place.
+    focusMoveButton(classNumber)
+
+    const notes = [
+      wasPinned ? 'Its pinned start time was released.' : null,
+      walkLossText(day, updated),
+    ].filter(Boolean).join(' ')
+    toast(summary, {
+      duration: 8000,
+      description: notes || undefined,
+      action: { label: 'Undo', onClick: () => undoFromToast(updated) },
+    })
+  }
+
+  /**
+   * Put keyboard focus on a card's Move button once React has drawn the board
+   * again. Without it, focus is lost to the top of the page whenever the button
+   * the organiser pressed is gone after the edit.
+   */
+  function focusMoveButton(classNumber: number) {
     window.requestAnimationFrame(() => {
       boardRef.current
         ?.querySelector<HTMLElement>(`[data-class-number="${classNumber}"] button[aria-haspopup="menu"]`)
         ?.focus()
     })
+  }
 
-    toast(summary, {
+  /**
+   * Start or stop sharing a course walk, from the "Walk together" button in a gap
+   * or a card's Move menu (docs/adr/0008-shared-walks.md).
+   *
+   * `shareWalk` joins the class with the one after it, so the second starts as
+   * the first ends and the rest of the ring runs earlier. `stopSharingWalk` gives
+   * the class its own walk back. Either way the toast offers Undo.
+   */
+  function changeWalk(classNumber: number, kind: 'shareWalk' | 'stopSharingWalk') {
+    const ring = currentDay.rings.find(r => (r.slots ?? []).some(s => s.class.number === classNumber))
+    if (!ring) return
+    const changed = kind === 'shareWalk'
+      ? shareWalkWithNext(currentDay, classNumber)
+      : stopSharingWalk(currentDay, classNumber)
+    const updated = recalculateDayPlan(changed, timing)
+
+    // Name every class in the walk as it now stands, or, when stopping, only the
+    // class that left it.
+    const slots = updated.rings.find(r => r.number === ring.number)?.slots ?? []
+    const at = slots.findIndex(s => s.class.number === classNumber)
+    const [start, end] = walkRange(slots, at)
+    const names = joinWords(slots.slice(start, end + 1).map(s => classLabel(s.class)))
+    const title = kind === 'shareWalk' ? 'Course walk shared' : 'Course walk no longer shared'
+    const detail = kind === 'shareWalk'
+      ? `${names} in ${ring.name}`
+      : walkLossText(currentDay, updated) ?? `${names} in ${ring.name}`
+
+    commit(updated, { title, detail })
+    focusMoveButton(classNumber)
+    toast(title, {
       duration: 8000,
-      description: wasPinned ? 'Its pinned start time was released.' : undefined,
+      description: detail,
       action: { label: 'Undo', onClick: () => undoFromToast(updated) },
     })
   }
@@ -763,6 +816,16 @@ export default function DayPlanView({ day, timing, onDayChange, history, onGoToH
 
     const updated = recalculateDayPlan(next, timing)
     commit(updated, description)
+    // A drag normally needs no message, as the organiser sees the card land. It
+    // can also end a shared walk for other classes, which is easy to miss.
+    const walkLoss = walkLossText(currentDay, updated)
+    if (walkLoss) {
+      toast('Course walk no longer shared', {
+        duration: 8000,
+        description: walkLoss,
+        action: { label: 'Undo', onClick: () => undoFromToast(updated) },
+      })
+    }
     // A completed drag also shows they know how to move a class.
     // dismissMoveHint()
   }

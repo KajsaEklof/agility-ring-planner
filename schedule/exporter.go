@@ -12,6 +12,8 @@ import (
 // The Overview tab is reproduced from plan.OverviewCells unchanged and placed last.
 // Runs counts are recalculated from the sum of entries in each ring.
 // Lunch breaks and computed timing are not written — only class order and metadata.
+// A class that shares a course walk gets a * after its name, because the class name
+// is the part of the file that competitors see (docs/adr/0008-shared-walks.md).
 func ExportXLSX(plan *ShowPlan) ([]byte, error) {
 	f := excelize.NewFile()
 	defer f.Close()
@@ -121,6 +123,7 @@ func writeDaySheet(f *excelize.File, day *DayPlan) error {
 	for i, ring := range day.Rings {
 		col := firstRingCol + i*2
 		row := 9
+		shared := sharesWalk(ring.Slots) // one bool per slot, e.g. [true true false]
 		for si, slot := range ring.Slots {
 			cls := slot.Class
 			if cls.HeightsAnnotation != "" {
@@ -141,7 +144,11 @@ func writeDaySheet(f *excelize.File, day *DayPlan) error {
 			// Class row
 			classAddr, _ := excelize.CoordinatesToCellName(col, row)
 			entriesAddr, _ := excelize.CoordinatesToCellName(col+1, row)
-			if err := f.SetCellValue(sheet, classAddr, formatClassCell(cls)); err != nil {
+			classText := formatClassCell(cls)
+			if shared[si] {
+				classText += walkMark
+			}
+			if err := f.SetCellValue(sheet, classAddr, classText); err != nil {
 				return err
 			}
 			if err := f.SetCellValue(sheet, entriesAddr, cls.Entries); err != nil {
@@ -151,7 +158,8 @@ func writeDaySheet(f *excelize.File, day *DayPlan) error {
 		}
 	}
 
-	// Unassigned classes (column B), no Heights annotations
+	// Unassigned classes (column B), no Heights annotations. They have no place in
+	// a running order, so they never share a walk and are never marked.
 	row := 9
 	for _, cls := range day.Unassigned {
 		classAddr, _ := excelize.CoordinatesToCellName(unassignedCol, row)

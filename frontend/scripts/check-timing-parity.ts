@@ -52,6 +52,7 @@ function compare(slot: ClassSlot) {
     gapMins: slot.gapMins,
     lunchBreakAfter: slot.lunchBreakAfter ?? false,
     pinOverrunMins: slot.pinOverrunMins ?? 0,
+    walksWithPrevious: slot.walksWithPrevious ?? false,
   }
 }
 

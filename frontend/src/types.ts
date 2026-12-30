@@ -28,6 +28,11 @@ export interface ClassSlot {
   // /change gap. Set only when the pin asks for something unrunnable — the pin
   // is still honoured, so the plan shows the conflict rather than hiding it.
   pinOverrunMins?: number
+
+  // Authored: this class walks the course together with the class just before
+  // it, so there is no gap between them. See lib/walks.ts for the rule and how
+  // a walk of three classes is stored. Left out (undefined) when false.
+  walksWithPrevious?: boolean
 }
 
 export interface Ring {
@@ -151,4 +156,20 @@ export interface OptimiseResponse {
    */
   sampleRing?: number
   result: ReorderResult
+}
+
+/**
+ * A shared course walk that an imported file marked with * but that import could
+ * not keep. Mirrors schedule.DroppedWalk in Go, and arrives beside the plan in
+ * the answer from /api/import.
+ *
+ * - `date`: the day's sheet name, e.g. "Saturday, 23 August 2025".
+ * - `ring`: the ring's name in the file, e.g. "Ring: 1".
+ * - `classes`: the classes that were marked. Two or three when together they are
+ *   over the entries limit; one when it had no class to walk with.
+ */
+export interface DroppedWalk {
+  date: string
+  ring: string
+  classes: Class[]
 }

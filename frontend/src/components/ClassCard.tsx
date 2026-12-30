@@ -8,6 +8,7 @@ import ClashTag from './ClashTag'
 import HeightTag from './HeightTag'
 import { heightColour } from '../lib/heightColour'
 import MoveMenu, { MoveChip, type MoveAction, type MoveTargetRing } from './MoveMenu'
+import { joinWords, type WalkOptions } from '../lib/walks'
 
 function formatTime(t: string): string {
   return t
@@ -73,7 +74,7 @@ interface Props {
    * the DragOverlay (the floating copy of a card mid-drag), which has no menu.
    */
   move?: {
-    where: { ring: MoveTargetRing; isFirst: boolean; isLast: boolean }
+    where: { ring: MoveTargetRing; isFirst: boolean; isLast: boolean; walk: WalkOptions }
     rings: MoveTargetRing[]
     onMove: (action: MoveAction) => void
   }
@@ -173,6 +174,12 @@ export function ClassCardDisplay({
   // a moment between a move and the recalculation).
   const clashText = isClash ? (clashSentence ?? 'Clash') : null
 
+  // Who this class shares its course walk with, e.g. "Shares a course walk with
+  // #23 Med G1–2 Agility", or null. The bracket beside the cards shows it; this
+  // says it in words, in the tooltip and for screen readers.
+  const sharedWith = move?.where.walk.sharedWith ?? []
+  const walkText = sharedWith.length > 0 ? `Shares a course walk with ${joinWords(sharedWith)}` : null
+
   const detail = density === 'sliver'
     ? [
         clashText,
@@ -181,10 +188,12 @@ export function ClassCardDisplay({
         `${startTime}–${endTime}`,
         `${cls.entries} entries`,
         timing || null,
+        walkText,
       ].filter(Boolean).join(' · ')
     // Cards with room already show their own name, grade and times, so the
-    // tooltip adds only what they cannot: why they are pinned or in conflict.
-    : [clashText, timing || null].filter(Boolean).join(' · ')
+    // tooltip adds only what they cannot: why they are pinned or in conflict,
+    // and who they walk the course with.
+    : [clashText, timing || null, walkText].filter(Boolean).join(' · ')
 
   // The "you are here" outline for the clash list and "Next clash". It is an
   // `outline` (drawn outside the box, not part of layout) rather than a `ring`
@@ -270,6 +279,7 @@ export function ClassCardDisplay({
           {/* A sliver has no room for text, so say it for screen readers. */}
           {isClash && <span className="sr-only">{clashText}</span>}
           {overrun > 0 && <span className="sr-only">{overrunText(overrun)}</span>}
+          {walkText && <span className="sr-only">{walkText}</span>}
           {/* Invisible, but covers the whole bar so it can still be clicked
               or reached by keyboard. */}
           {move && <MoveMenu classLabel={classLabel(cls)} showLabel={false} clashSentence={clashSentence} {...move} />}
@@ -360,6 +370,7 @@ export function ClassCardDisplay({
       {/* The card shows only the word "Clash"; this says what it clashes with.
           `sr-only` hides it visually but leaves it for screen readers. */}
       {clashSentence && <span className="sr-only">{clashSentence}</span>}
+      {walkText && <span className="sr-only">{walkText}</span>}
 
       {density === 'full' && (
         <div className={['mt-0.5 flex items-center gap-2', mutedText].join(' ')}>
@@ -411,14 +422,23 @@ export function ClassCardDisplay({
   )
 }
 
+/**
+ * Where the card goes in its ring column, on top of what it shows (`Props`).
+ *
+ * - `top`, `height`: pixels from the top of the ring's timeline, from the
+ *   class's start time and duration, e.g. 45 and 90.
+ * - `inset`: pixels to leave free on the left, e.g. 10 for the bracket that joins
+ *   the cards of a shared walk. 0 for every other card.
+ */
 interface CardProps extends Props {
   top: number
   height: number
+  inset: number
 }
 
 // Draggable wrapper — absolutely positioned on its ring's timeline.
 export default function ClassCard({
-  slot, isClash, clashSentence, focused, top, height, emphasis, onTogglePin, move,
+  slot, isClash, clashSentence, focused, top, height, inset, emphasis, onTogglePin, move,
 }: CardProps) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, isDragging } = useDraggable({ id: slot.class.number })
 
@@ -439,7 +459,7 @@ export default function ClassCard({
         position: 'absolute',
         top,
         height,
-        left: 0,
+        left: inset,
         right: 0,
         opacity: isDragging ? 0.35 : 1,
         cursor: isDragging ? 'grabbing' : 'grab',

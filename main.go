@@ -23,6 +23,10 @@ var landingDist embed.FS
 
 // handleImport accepts a multipart form upload of an Agility Plaza XLSX file
 // and returns a ShowPlan as JSON with computed timing and clash detection.
+//
+// Beside the plan, "droppedWalks" lists the shared course walks marked in the file
+// that could not be kept (schedule.DroppedWalk), for the app to tell the organiser
+// about. It is null when there are none.
 func handleImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
@@ -75,7 +79,7 @@ func handleImport(w http.ResponseWriter, r *http.Request) {
 	log.Printf("import: identifier=%q showName=%q lunchBreakMins=%d days=%d",
 		plan.Identifier, plan.ShowName, timing.LunchBreakMins, len(plan.DayPlans))
 	logUsage("schedule imported", "days=%d", len(plan.DayPlans))
-	writeJSON(w, map[string]any{"success": true, "plan": plan})
+	writeJSON(w, map[string]any{"success": true, "plan": plan, "droppedWalks": plan.DroppedWalks})
 }
 
 // usageMarker is the fixed text that starts every usage log line. It is

@@ -1,4 +1,4 @@
-import { Coffee, EllipsisVertical, X } from 'lucide-react'
+import { Coffee, EllipsisVertical, Footprints, X } from 'lucide-react'
 import { useDroppable, useDraggable } from '@dnd-kit/core'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,8 +18,10 @@ import {
   type DayBounds,
 } from '../lib/timeAxis'
 import { clashSentenceFor, type ClashDetail } from '../lib/clashes'
+import { suggestedWalks, walkOptions, walkRange } from '../lib/walks'
 import ClassCard, { type Emphasis } from './ClassCard'
 import type { MoveAction, MoveTargetRing } from './MoveMenu'
+import { classLabel } from '../lib/classLabel'
 
 interface Props {
   ring: Ring
@@ -88,6 +90,78 @@ function LunchBreakBlock({
   )
 }
 
+// Space left of the cards in a shared walk, in pixels: a 6px bracket with 2px
+// clear on either side.
+const WALK_INSET_PX = 10
+
+// Shortest a "Walk together" button gets, in pixels: enough for its 11px text.
+// The gap it sits in is 15px at the default 5-minute walk, and less if the
+// organiser sets a shorter one.
+const WALK_BUTTON_MIN_PX = 15
+
+/**
+ * The bracket down the left of the cards that share a course walk, drawn like a
+ * "[" so the cards read as one group. Ink rather than a colour of its own: red
+ * is only for clashes (DESIGN.md, the Red Pen Rule).
+ *
+ * `top` and `height` are pixels on the ring's timeline and span from the first
+ * card's top to the last card's bottom. It is decoration (`aria-hidden`): each
+ * card says in words who it walks with.
+ */
+function WalkBracket({ top, height }: { top: number; height: number }) {
+  return (
+    <div
+      aria-hidden="true"
+      data-walk-bracket=""
+      className="pointer-events-none absolute left-0.5 w-1.5 border-y-2 border-l-2 border-foreground"
+      style={{ top, height }}
+    />
+  )
+}
+
+/**
+ * The "Walk together" button in the gap between two classes that could share a
+ * course walk. Nothing changes until it is pressed.
+ *
+ * - `top`, `height`: where the gap is on the ring's timeline, in pixels. In a gap
+ *   shorter than the button, the button is centred over it.
+ * - `label`: both classes, for screen readers, e.g. "Walk together: #10 Sml G1–2
+ *   Agility and #23 Med G1–2 Agility".
+ * - `hint`: the tooltip, e.g. "One course walk for 33 entries, saves 5 min".
+ *
+ * It is quiet at rest (small soft-ink text, no border), because a day can have
+ * several and they are suggestions rather than problems. The class's Move menu
+ * offers the same thing with a full-size target.
+ */
+function WalkTogetherButton({ top, height, label, hint, onClick }: {
+  top: number
+  height: number
+  label: string
+  hint: string
+  onClick: () => void
+}) {
+  const size = Math.max(height, WALK_BUTTON_MIN_PX)
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <button
+            type="button"
+            onClick={onClick}
+            aria-label={label}
+            className="absolute left-0 right-0 z-10 flex items-center justify-center gap-1 rounded-sm bg-well text-[11px] leading-none font-medium text-muted-foreground hover:bg-rule hover:text-foreground focus-visible:text-foreground focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring"
+            style={{ top: top - (size - height) / 2, height: size }}
+          >
+            <Footprints aria-hidden="true" className="size-3 shrink-0" />
+            Walk together
+          </button>
+        }
+      />
+      <TooltipContent>{hint}</TooltipContent>
+    </Tooltip>
+  )
+}
+
 export default function RingColumn({
   ring, clashes, details, focusedClassNums, timing, bounds, dropAtMins, scanMins, onEditRing, onDismissLunch, onTogglePin, allRings, onMoveClass,
 }: Props) {
@@ -115,6 +189,37 @@ export default function RingColumn({
       top: timeToOffset(slot.startTime, bounds.startMins),
       height: durationToHeight(slot.startTime, slot.endTime),
     }))
+
+  // Every shared walk as pixels: from the top of its first card to the bottom of
+  // its last. `flatMap` keeps only the slots that start a walk, by returning an
+  // empty list for the rest.
+  const brackets = slots.flatMap((slot, i) => {
+    const [start, end] = walkRange(slots, i)
+    if (start !== i || end === i || !slot.startTime) return []
+    const top = timeToOffset(slot.startTime, bounds.startMins)
+    const last = slots[end]
+    return [{
+      key: slot.class.number,
+      top,
+      height: timeToOffset(last.startTime, bounds.startMins) + durationToHeight(last.startTime, last.endTime) - top,
+    }]
+  })
+
+  // Every pair that could share a walk, placed in the gap between its cards.
+  const walkButtons = suggestedWalks(slots).flatMap(i => {
+    const upper = slots[i - 1]
+    const lower = slots[i]
+    const next = walkOptions(slots, i - 1).next
+    if (!next || !upper.endTime || !lower.startTime) return []
+    const top = timeToOffset(upper.endTime, bounds.startMins)
+    return [{
+      upperNumber: upper.class.number,
+      top,
+      height: timeToOffset(lower.startTime, bounds.startMins) - top,
+      label: `Walk together: ${classLabel(upper.class)} and ${next.label}`,
+      hint: `One course walk for ${next.entries} entries, saves ${lower.gapMins} min`,
+    }]
+  })
 
   const emphasisFor = (slot: ClassSlot): Emphasis => {
     if (scanMins === null) return 'none'
@@ -219,28 +324,46 @@ export default function RingColumn({
             </div>
           )}
 
-          {placed.map(({ slot, top, height }) => (
-            <ClassCard
-              key={slot.class.number}
-              slot={slot}
-              isClash={clashingClassNums.has(slot.class.number)}
-              clashSentence={clashSentenceFor(details, slot.class.number)}
-              focused={focusedClassNums.has(slot.class.number)}
-              top={top}
-              height={height}
-              emphasis={emphasisFor(slot)}
-              onTogglePin={() => onTogglePin(ring.number, slot.class.number)}
-              move={{
-                where: {
-                  ring: { number: ring.number, name: ring.name },
-                  // `slots` is in running order, so the first and last entries
-                  // are the earliest and latest classes in this ring.
-                  isFirst: slots[0]?.class.number === slot.class.number,
-                  isLast: slots[slots.length - 1]?.class.number === slot.class.number,
-                },
-                rings: allRings,
-                onMove: action => onMoveClass(slot.class.number, action),
-              }}
+          {brackets.map(b => <WalkBracket key={b.key} top={b.top} height={b.height} />)}
+
+          {placed.map(({ slot, top, height }) => {
+            // `slots` is in running order, so the index says what is next to it.
+            const index = slots.indexOf(slot)
+            const walk = walkOptions(slots, index)
+            return (
+              <ClassCard
+                key={slot.class.number}
+                slot={slot}
+                isClash={clashingClassNums.has(slot.class.number)}
+                clashSentence={clashSentenceFor(details, slot.class.number)}
+                focused={focusedClassNums.has(slot.class.number)}
+                top={top}
+                height={height}
+                inset={walk.sharedWith.length > 0 ? WALK_INSET_PX : 0}
+                emphasis={emphasisFor(slot)}
+                onTogglePin={() => onTogglePin(ring.number, slot.class.number)}
+                move={{
+                  where: {
+                    ring: { number: ring.number, name: ring.name },
+                    isFirst: index === 0,
+                    isLast: index === slots.length - 1,
+                    walk,
+                  },
+                  rings: allRings,
+                  onMove: action => onMoveClass(slot.class.number, action),
+                }}
+              />
+            )
+          })}
+
+          {walkButtons.map(b => (
+            <WalkTogetherButton
+              key={b.upperNumber}
+              top={b.top}
+              height={b.height}
+              label={b.label}
+              hint={b.hint}
+              onClick={() => onMoveClass(b.upperNumber, { kind: 'shareWalk' })}
             />
           ))}
 

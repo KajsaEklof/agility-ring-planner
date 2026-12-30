@@ -31,6 +31,13 @@ type CourseBlock struct {
 	// Graded and Combined classes, since they share a course.
 	Format  ClassFormat
 	Classes []*Class
+
+	// KeepOrder means the block's classes run only in the order they are listed
+	// in Classes, or in exactly the reverse, and are never sorted by height.
+	// Auto-order sets it on a course that contains a shared walk, because
+	// sorting could put another class between the ones that walk together. For
+	// example, Sml and Lge sharing a walk would end up at opposite ends.
+	KeepOrder bool
 }
 
 func (b *CourseBlock) TotalEntries() int {
@@ -460,6 +467,10 @@ const dayMins = 24 * 60
 // PinOverrunMins and still honoured: the plan is meant to show a conflict the
 // user has created, not quietly refuse to represent it.
 //
+// A class that shares a course walk with the one before it starts the moment
+// that one ends (see walks.go). WalksWithPrevious on the returned slots is the
+// checked answer, so it is false wherever the flag broke the rule.
+//
 // lunchAfter is the slot index the break follows, or -1 for none.
 func layoutRing(in []*ClassSlot, start time.Time, tc TimingConfig, lunchAfter, lunchMins int) []*ClassSlot {
 	if len(in) == 0 {
@@ -468,10 +479,11 @@ func layoutRing(in []*ClassSlot, start time.Time, tc TimingConfig, lunchAfter, l
 
 	out := make([]*ClassSlot, len(in))
 	cur := start
+	links := sharedWalkLinks(in, lunchAfter)
 
 	for i, slot := range in {
 		gap := 0
-		if i > 0 {
+		if i > 0 && !links[i] {
 			gap = tc.GapMins(in[i-1].Class, slot.Class)
 		}
 		breakMins := 0
@@ -510,6 +522,8 @@ func layoutRing(in []*ClassSlot, start time.Time, tc TimingConfig, lunchAfter, l
 			LunchBreakAfter: lunchAfter >= 0 && i == lunchAfter,
 			PinnedStart:     slot.PinnedStart,
 			PinOverrunMins:  overrun,
+
+			WalksWithPrevious: links[i],
 		}
 	}
 	return out
@@ -536,6 +550,15 @@ func parsePinTime(s string, start time.Time) (time.Time, bool) {
 // lunchPosition returns the slot index the lunch break follows: the manually
 // dragged position when set, otherwise the class boundary whose end time sits
 // closest to 13:00. Returns -1 when no boundary falls in the 11:00–13:00 window.
+//
+// The automatic break never goes inside a shared walk, because people would walk
+// the course long before they run it. If the only boundaries in the window are
+// inside one, the break goes to the nearest boundary outside it, even though
+// that is outside the window: a break at 13:10 is better than none.
+//
+// Inputs: manual is the chosen slot index, or nil (no value) for automatic; laid
+// is the ring timed without a break, e.g. ten slots from 08:30; start is when
+// the ring opens.
 func lunchPosition(manual *int, laid []*ClassSlot, start time.Time) int {
 	if manual != nil && *manual >= 0 && *manual < len(laid)-1 {
 		return *manual
@@ -546,18 +569,35 @@ func lunchPosition(manual *int, laid []*ClassSlot, start time.Time) int {
 	}
 	lunch, windowMin, windowMax := at(13), at(11), at(13)
 
-	breakAfter := -1
-	best := time.Duration(1<<63 - 1)
-	for i := 0; i < len(laid)-1; i++ {
-		end := laid[i].EndTime
-		if end.Before(windowMin) || end.After(windowMax) {
-			continue
+	inWindow := func(t time.Time) bool { return !t.Before(windowMin) && !t.After(windowMax) }
+
+	// nearest returns the boundary outside any shared walk whose end time is
+	// closest to 13:00, or -1. It is a closure: a function defined inside
+	// another, which can use that function's variables (laid, lunch) directly.
+	nearest := func(windowOnly bool) int {
+		found := -1
+		best := time.Duration(1<<63 - 1) // the largest possible duration
+		for i := 0; i < len(laid)-1; i++ {
+			end := laid[i].EndTime
+			if laid[i+1].WalksWithPrevious || (windowOnly && !inWindow(end)) {
+				continue
+			}
+			if d := absDuration(end.Sub(lunch)); d < best {
+				best, found = d, i
+			}
 		}
-		if d := absDuration(end.Sub(lunch)); d < best {
-			best, breakAfter = d, i
+		return found
+	}
+
+	if i := nearest(true); i != -1 {
+		return i
+	}
+	for i := 0; i < len(laid)-1; i++ {
+		if laid[i+1].WalksWithPrevious && inWindow(laid[i].EndTime) {
+			return nearest(false)
 		}
 	}
-	return breakAfter
+	return -1
 }
 
 // LayoutRingSlots assigns clock times to an ordered slot list, resolving the
@@ -600,7 +640,7 @@ func RecalculateRing(ring *Ring, tc TimingConfig) []*ClassSlot {
 }
 
 // timeRing is the convenience path for callers that hold an ordered class list
-// and no pins — the parser and the v1 generator.
+// with no pins and no shared walks — the v1 generator.
 func timeRing(classes []*Class, start time.Time, tc TimingConfig) []*ClassSlot {
 	slots := make([]*ClassSlot, len(classes))
 	for i, c := range classes {

@@ -2,6 +2,7 @@ package schedule
 
 import (
 	"math/rand"
+	"slices"
 	"sort"
 	"strconv"
 	"time"
@@ -221,9 +222,19 @@ func heightPos(h Height) int {
 }
 
 // orderedBlockClasses lays a block's classes out in canonical height order, or
-// exactly reversed.
+// exactly reversed. A block with KeepOrder set runs in its listed order instead
+// of the canonical one, or that order reversed, so classes that walk the course
+// together stay next to each other either way.
 func orderedBlockClasses(b *CourseBlock, reverse bool) []*Class {
 	out := append([]*Class(nil), b.Classes...)
+	if b.KeepOrder {
+		if reverse {
+			// Reverse swaps the items of the slice in place: [1 2 3] becomes
+			// [3 2 1]. `out` is already a copy, so the block is not changed.
+			slices.Reverse(out)
+		}
+		return out
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		pi, pj := heightPos(out[i].Height), heightPos(out[j].Height)
 		if reverse {
@@ -583,10 +594,36 @@ type solveEnv struct {
 	// to land there — anchoring to the class itself is what keeps the break on
 	// the boundary the manager chose.
 	lunchAnchor []*Class
+
+	// walks numbers each ring's shared walks by class (see walkGroups), e.g.
+	// walks[0] = {Sml: 1, Med: 1}. Reordering must never separate them.
+	walks []map[*Class]int
 }
 
-// layout materialises a candidate into timed slots, preserving pins and keeping
-// the lunch break on its anchor class.
+// manualLunch works out where ring i's manually placed lunch break goes when its
+// classes run in the given order.
+//
+// Output: a pointer to the index of the class the break follows, e.g. 3, or nil
+// when the break is automatic. (A plain int could not say "no value"; a pointer
+// can, by being nil.) The break follows its anchor class, or the last class of
+// the anchor's shared walk: reversing a walk of Sml, Med puts Sml after Med, and
+// a break anchored to Med would otherwise land between the two.
+func (e solveEnv) manualLunch(i int, classes []*Class) *int {
+	anchor := e.lunchAnchor[i]
+	if anchor == nil {
+		return nil
+	}
+	for k, cl := range classes {
+		if cl == anchor {
+			idx := endOfWalk(classes, e.walks[i], k)
+			return &idx
+		}
+	}
+	return nil
+}
+
+// layout materialises a candidate into timed slots, preserving pins and shared
+// walks and keeping the lunch break on its anchor class.
 func (e solveEnv) layout(i int, c candidate) []*ClassSlot {
 	classes := e.board[i]
 	if !c.asIs {
@@ -602,18 +639,8 @@ func (e solveEnv) layout(i int, c candidate) []*ClassSlot {
 		}
 	}
 
-	var manual *int
-	if anchor := e.lunchAnchor[i]; anchor != nil {
-		for k, cl := range classes {
-			if cl == anchor {
-				idx := k
-				manual = &idx
-				break
-			}
-		}
-	}
-
-	return LayoutRingSlots(slots, e.starts[i], e.tc, e.day.Rings[i].LunchBreakEnabled, manual)
+	slots = relinkWalks(slots, e.walks[i])
+	return LayoutRingSlots(slots, e.starts[i], e.tc, e.day.Rings[i].LunchBreakEnabled, e.manualLunch(i, classes))
 }
 
 // moved counts the classes in ring i that no longer sit where they do on the
@@ -763,10 +790,24 @@ func Reorder(day *DayPlan, tc TimingConfig, opts ReorderOptions) (*ReorderResult
 	anchored := make([][]bool, n)
 	slotOf := make([]map[*Class]*ClassSlot, n)
 	lunchAnchor := make([]*Class, n)
+	walks := make([]map[*Class]int, n)
 
 	for i, ring := range day.Rings {
 		starts[i] = parseTimeStr(ring.StartTimeStr)
 		blocks[i] = ringBlocks(ring)
+
+		// Re-timing the ring first drops any flag that breaks the rule, so only
+		// real shared walks are numbered. A course holding one keeps the
+		// manager's height order, or runs it exactly in reverse.
+		walks[i] = walkGroups(RecalculateRing(ring, tc))
+		for _, b := range blocks[i] {
+			for _, c := range b.Classes {
+				if walks[i][c] != 0 {
+					b.KeepOrder = true
+					break
+				}
+			}
+		}
 
 		pinned := make(map[*Class]bool)
 		slotOf[i] = make(map[*Class]*ClassSlot, len(ring.Slots))
@@ -794,7 +835,7 @@ func Reorder(day *DayPlan, tc TimingConfig, opts ReorderOptions) (*ReorderResult
 		day: day, tc: tc, opts: opts,
 		starts: starts, blocks: blocks, board: board,
 		segments: segments, anchored: anchored,
-		slotOf: slotOf, lunchAnchor: lunchAnchor,
+		slotOf: slotOf, lunchAnchor: lunchAnchor, walks: walks,
 	}
 
 	for i := range day.Rings {
@@ -834,15 +875,8 @@ func Reorder(day *DayPlan, tc TimingConfig, opts ReorderOptions) (*ReorderResult
 	for i, ring := range day.Rings {
 		r := *ring
 		r.Slots = slots[i]
-		if anchor := lunchAnchor[i]; anchor != nil {
-			r.LunchBreakPosition = nil
-			for k, s := range slots[i] {
-				if s.Class == anchor {
-					idx := k
-					r.LunchBreakPosition = &idx
-					break
-				}
-			}
+		if lunchAnchor[i] != nil {
+			r.LunchBreakPosition = env.manualLunch(i, slotsToClasses(slots[i]))
 		}
 		out[i] = &r
 	}
